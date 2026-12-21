@@ -30,6 +30,9 @@ rec.terminate()
 player.join()
 print('peak',max(data))
 assert .19<max(data)<.21
+energy=sum(x*x for x in data)/96000
+print('mean square over tone duration',energy)
+assert .018<energy<.022
 PY
 wait $probe
 target/debug/timbryx --devices | grep -x measurement
