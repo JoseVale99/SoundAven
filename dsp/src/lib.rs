@@ -45,13 +45,17 @@ impl Bell {
         let (s, c) = (std::f64::consts::TAU * hz as f64 / 48000.).sin_cos();
         let alpha = s / (2. * q);
         let d = 1. + alpha / a;
-        self.c = [
+        let next = [
             (1. + alpha * a) / d,
             -2. * c / d,
             (1. - alpha * a) / d,
             -2. * c / d,
             (1. - alpha / a) / d,
         ];
+        if next != self.c {
+            self.z = [[0.; 2]; 2];
+            self.c = next;
+        }
     }
     fn run(&mut self, i: usize, x: f64) -> f64 {
         let [b, c, d, e, f] = self.c;
@@ -61,7 +65,12 @@ impl Bell {
         y
     }
 }
+const FADE: usize = 480;
 pub struct Engine {
+    previous: [Bell; 13],
+    remaining: usize,
+    pending: Option<Settings>,
+    smooth: [f64; 4],
     filters: [Bell; 13],
     delay: Vec<[f64; 2]>,
     pos: usize,
@@ -73,6 +82,10 @@ pub struct Engine {
 impl Default for Engine {
     fn default() -> Self {
         let mut e = Self {
+            previous: [Bell::default(); 13],
+            remaining: 0,
+            pending: None,
+            smooth: [1., 0., 0., 0.],
             filters: [Bell::default(); 13],
             delay: vec![[0.; 2]; 1777],
             pos: 0,
@@ -81,7 +94,7 @@ impl Default for Engine {
             mix: 0.,
             s: Settings::default(),
         };
-        e.configure(Settings::default());
+        e.apply(Settings::default());
         e
     }
 }
@@ -90,6 +103,18 @@ impl Engine {
         if !s.valid() {
             return;
         }
+        if self.remaining > 0 {
+            self.pending = Some(s);
+            return;
+        }
+        if s == self.s {
+            return;
+        }
+        self.previous = self.filters;
+        self.remaining = FADE;
+        self.apply(s);
+    }
+    fn apply(&mut self, s: Settings) {
         for (i, h) in HZ.into_iter().enumerate() {
             self.filters[i].set(h, 1.41, s.gain[i] as f64)
         }
@@ -100,7 +125,6 @@ impl Engine {
         self.s = s;
     }
     pub fn process(&mut self, frames: &mut [[f32; 2]]) {
-        let [_, room, width, boost, _] = self.s.fx.map(|v| v as f64 / 100.);
         for frame in frames {
             let dry = frame.map(|x| {
                 if x.is_finite() {
@@ -109,11 +133,31 @@ impl Engine {
                     0.
                 }
             });
+            let [_, room, width, boost, _] = self.s.fx.map(|v| v as f64 / 100.);
+            for (current, target) in self.smooth.iter_mut().zip([self.level, room, width, boost]) {
+                *current += (target - *current) * 0.005;
+            }
+            let [level, room, width, boost] = self.smooth;
             let mut y = dry;
             for (i, x) in y.iter_mut().enumerate() {
-                *x *= self.level;
+                *x *= level;
                 for b in &mut self.filters {
                     *x = b.run(i, *x)
+                }
+                if self.remaining > 0 {
+                    let mut old = dry[i] * level;
+                    for b in &mut self.previous {
+                        old = b.run(i, old)
+                    }
+                    *x += (old - *x) * self.remaining as f64 / FADE as f64;
+                }
+            }
+            if self.remaining > 0 {
+                self.remaining -= 1;
+                if self.remaining == 0
+                    && let Some(next) = self.pending.take()
+                {
+                    self.configure(next)
                 }
             }
             let [l, r] = self.delay[self.pos];
@@ -169,5 +213,52 @@ mod tests {
         e.process(&mut a);
         assert!((a[47988][0] + 0.1995).abs() < 0.001);
         assert!(a.iter().all(|x| x[1] == 0.))
+    }
+
+    #[test]
+    fn automation() {
+        let mut e = Engine::default();
+        for i in 0..2000 {
+            let a = i % 2 == 0;
+            e.configure(Settings {
+                freq: if a { 20 } else { 20000 },
+                peak: if a { 12 } else { -12 },
+                q: 100,
+                fx: [if a { 100 } else { 0 }; 5],
+                ..Default::default()
+            });
+            let mut data = [[0.2, -0.2]; 64];
+            e.process(&mut data);
+            assert!(
+                data.iter()
+                    .flatten()
+                    .all(|x| x.is_finite() && x.abs() <= 1.)
+            );
+        }
+        e.configure(Settings::default());
+        e.process(&mut [[0.; 2]; 1000]);
+        assert_eq!(e.s, Settings::default());
+    }
+    #[test]
+    fn preamp_is_slewed() {
+        let mut e = Engine::default();
+        e.process(&mut [[0.1; 2]; 4000]);
+        e.configure(Settings {
+            pre: 12,
+            ..Default::default()
+        });
+        let mut buf = [[0.1; 2]; 3000];
+        e.process(&mut buf);
+        assert!((buf[0][0] - 0.1).abs() < 0.002);
+        assert!((buf[2999][0] - 0.3981).abs() < 0.001);
+    }
+    #[test]
+    fn reject_bad_profile() {
+        let mut e = Engine::default();
+        e.configure(Settings {
+            q: 0,
+            ..Default::default()
+        });
+        assert_eq!(e.s, Settings::default());
     }
 }
