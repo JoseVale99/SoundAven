@@ -20,7 +20,7 @@ use std::{
     thread,
     time::Duration,
 };
-use timbryx_dsp::{HZ, Settings};
+use timbryx_dsp::Settings;
 type Worker = (
     mpsc::SyncSender<Settings>,
     thread::JoinHandle<Result<(), String>>,
@@ -233,12 +233,17 @@ impl App {
             {
                 Some(s) => {
                     self.update(Msg::Set(s));
-                    self.name.clear();
+
                     self.selected = self
                         .bank
                         .iter()
                         .find(|(_, v)| **v == s)
                         .map(|(k, _)| k.clone());
+                    self.name = self
+                        .selected
+                        .clone()
+                        .filter(|n| !profiles::factory().contains_key(n))
+                        .unwrap_or_default();
                 }
                 None => self.status = "Invalid profile".into(),
             },
@@ -272,7 +277,7 @@ impl App {
                 container(
                     row![
                         text("▮▏▮").color(self.palette().primary),
-                        text("Timbryx").size(18)
+                        text("Timbryx").size(18).color(self.palette().primary)
                     ]
                     .spacing(10)
                 )
@@ -443,14 +448,21 @@ impl App {
         let s = self.s;
         let active = self.worker.is_some();
         let device: Element<'_, Msg> = if active {
-            text(t(
-                "Select Timbryx as system output",
-                "Selecciona Timbryx como salida del sistema",
-            ))
+            column![
+                text(self.device.as_deref().unwrap_or_default()).size(15),
+                text(t(
+                    "Select Timbryx as system output",
+                    "Selecciona Timbryx como salida del sistema"
+                ))
+                .size(12)
+            ]
+            .spacing(3)
             .into()
         } else {
             row![
-                pick_list(self.devices.as_slice(), self.device.as_ref(), Msg::Device).width(Fill),
+                pick_list(self.devices.as_slice(), self.device.as_ref(), Msg::Device)
+                    .width(Fill)
+                    .padding(10),
                 button(t("Refresh", "Actualizar"))
                     .style(soft)
                     .on_press(Msg::Refresh)
@@ -458,9 +470,7 @@ impl App {
             .spacing(8)
             .into()
         };
-        let mut fx = Column::new()
-            .push(text(t("Effects", "Efectos")).size(20))
-            .spacing(15);
+        let mut fx = Column::new().spacing(10);
         for (i, name) in [
             t("Clarity", "Claridad"),
             t("Room", "Ambiente"),
@@ -487,40 +497,60 @@ impl App {
                 25
             };
             fx = fx.push(
-                row![
-                    checkbox(s.fx[i] > 0).on_toggle(move |on| {
-                        let mut p = s;
-                        p.fx[i] = if on { recalled } else { 0 };
-                        Msg::Set(p)
-                    }),
-                    tooltip(
-                        text(name).width(86),
-                        text(hint).size(14),
-                        tooltip::Position::Top
-                    )
-                    .style(container::rounded_box),
+                column![
+                    row![
+                        tooltip(
+                            checkbox(s.fx[i] > 0)
+                                .size(13)
+                                .label(name)
+                                .text_size(14)
+                                .on_toggle(move |on| {
+                                    let mut p = s;
+                                    p.fx[i] = if on { recalled } else { 0 };
+                                    Msg::Set(p)
+                                }),
+                            text(hint).size(14),
+                            tooltip::Position::Top
+                        )
+                        .style(container::rounded_box),
+                        Space::new().width(Fill),
+                        button(text(format!("{}%", s.fx[i])).size(12))
+                            .padding([2, 4])
+                            .style(button::text)
+                            .on_press(Msg::Set({
+                                let mut p = s;
+                                p.fx[i] = 0;
+                                p
+                            }))
+                    ]
+                    .align_y(Center),
                     slider(0..=100, s.fx[i], move |v| {
                         let mut p = s;
                         p.fx[i] = v;
                         Msg::Set(p)
-                    }),
-                    button(text(format!("{}%", s.fx[i])).size(13))
-                        .width(52)
-                        .style(soft)
-                        .on_press(Msg::Set({
-                            let mut p = s;
-                            p.fx[i] = 0;
-                            p
-                        }))
+                    })
+                    .height(16)
+                    .style(|t: &Theme, state| {
+                        let mut v = slider::default(t, state).with_circular_handle(6.);
+                        let c = t.palette().primary;
+                        v.handle.border_color = c;
+                        v.handle.border_width = 3.;
+                        v.handle.background = t.palette().background.into();
+                        v.rail.backgrounds = (c.into(), c.scale_alpha(0.24).into());
+                        v.rail.width = 2.;
+                        v
+                    })
                 ]
-                .align_y(iced::Center)
-                .spacing(10),
-            )
+                .spacing(3),
+            );
         }
         let mut bars = Row::new().spacing(4).height(90).align_y(Center);
-        for amp in self.bands {
-            let height = (1. + amp.max(0.0001).log10() / 4.).clamp(0., 1.) * 86.;
-            for _ in 0..3 {
+        for (i, amp) in self.bands.iter().copied().enumerate() {
+            for j in 0..4 {
+                let next = self.bands.get(i + 1).copied().unwrap_or(amp);
+                let amp = amp + (next - amp) * j as f32 / 4.;
+                let height = (1. + amp.max(0.0001).log10() / 4.).clamp(0., 1.) * 86.;
+
                 bars = bars.push(
                     container(Space::new())
                         .width(Fill)
@@ -545,7 +575,14 @@ impl App {
             .as_ref()
             .filter(|k| self.bank.get(*k) == Some(&s));
         let panel = |t: &Theme| container::Style {
-            background: Some(t.palette().text.scale_alpha(0.045).into()),
+            background: Some(
+                if t.palette().background.r < 0.5 {
+                    iced::Color::BLACK.scale_alpha(0.32)
+                } else {
+                    iced::Color::WHITE.scale_alpha(0.64)
+                }
+                .into(),
+            ),
             border: iced::Border::default().rounded(14),
             ..Default::default()
         };
@@ -563,13 +600,29 @@ impl App {
                         Msg::Select
                     )
                     .placeholder(t("Custom", "Personalizado"))
-                    .width(215)
+                    .width(iced::Length::FillPortion(2))
                     .padding(10),
-                    container(device).width(Fill),
-                    button(active_label)
-                        .padding([10, 24])
-                        .style(action)
-                        .on_press_maybe((active || self.device.is_some()).then_some(Msg::Toggle))
+                    container(device).width(iced::Length::FillPortion(3)),
+                    tooltip(
+                        button(canvas(plot::Power).width(24).height(24))
+                            .padding(11)
+                            .style(|t: &Theme, status| {
+                                let mut style = action(t, status);
+                                style.border.radius = 24.into();
+                                style.shadow = iced::Shadow {
+                                    color: t.palette().primary.scale_alpha(0.4),
+                                    blur_radius: 16.,
+                                    ..Default::default()
+                                };
+                                style
+                            })
+                            .on_press_maybe(
+                                (active || self.device.is_some()).then_some(Msg::Toggle)
+                            ),
+                        text(active_label),
+                        tooltip::Position::Bottom
+                    )
+                    .style(container::rounded_box)
                 ]
                 .align_y(Center)
                 .spacing(14),
@@ -595,18 +648,32 @@ impl App {
                 .padding(16)
                 .style(panel),
                 row![
-                    container(fx).width(310).padding(16).style(panel),
+                    container(fx).width(198).padding(16).style(panel),
                     container(
                         column![
                             row![
-                                text(t("Equalizer", "Ecualizador")).size(20).width(Fill),
+                                text(t("Bands", "Bandas")).size(15),
+                                pick_list(
+                                    [10usize, 15, 31],
+                                    Some(s.gain.len()),
+                                    move |n| Msg::Set(Settings {
+                                        gain: s.gain.resized(n),
+                                        ..s
+                                    })
+                                )
+                                .width(78),
+                                Space::new().width(Fill),
                                 text(format!("Pre  {:+} dB", s.pre)).size(14),
                                 slider(-12..=12, s.pre, move |pre| Msg::Set(Settings { pre, ..s }))
                                     .width(105),
                                 button(t("Reset", "Reiniciar"))
                                     .style(soft)
                                     .on_press(Msg::Set(Settings {
-                                        gain: [0; 10],
+                                        gain: {
+                                            let mut g = s.gain;
+                                            g.fill(0);
+                                            g
+                                        },
                                         pre: 0,
                                         peak: 0,
                                         ..s
@@ -614,7 +681,7 @@ impl App {
                             ]
                             .spacing(12)
                             .align_y(Center),
-                            canvas(plot::Curve(s)).width(Fill).height(193)
+                            canvas(plot::Curve(s)).width(Fill).height(200)
                         ]
                         .spacing(5)
                     )
@@ -770,6 +837,20 @@ mod tests {
         a.update(Msg::Select("Mi música".into()));
         assert_eq!(a.s, edited);
         assert_eq!(profiles::read().unwrap()["Mi música"], edited);
+        for n in [10, 15, 31] {
+            let name = format!("Bandas {n}");
+            edited.gain = edited.gain.resized(n);
+            edited.gain[n - 1] = -7;
+            a.update(Msg::Set(edited));
+            a.update(Msg::Name(name.clone()));
+            a.update(Msg::Store);
+            a.bank = profiles::read().unwrap();
+            a.update(Msg::Select("Flat".into()));
+            a.update(Msg::Select(name));
+            assert_eq!(a.s, edited);
+            assert_eq!(a.s.gain.len(), n);
+        }
+        assert!(serde_json::from_str::<timbryx_dsp::Gains>("[1,2]").is_err());
         a.update(Msg::Open);
         a.update(Msg::Style(3));
         a.update(Msg::Color(2, "#1144A0".into()));

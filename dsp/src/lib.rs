@@ -1,8 +1,72 @@
 use serde::{Deserialize, Serialize};
 pub const HZ: [u16; 10] = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(untagged)]
+pub enum Gains {
+    Ten([i16; 10]),
+    Fifteen([i16; 15]),
+    Third([i16; 31]),
+}
+impl std::ops::Deref for Gains {
+    type Target = [i16];
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Ten(x) => x,
+            Self::Fifteen(x) => x,
+            Self::Third(x) => x,
+        }
+    }
+}
+impl std::ops::DerefMut for Gains {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Ten(x) => x,
+            Self::Fifteen(x) => x,
+            Self::Third(x) => x,
+        }
+    }
+}
+impl Gains {
+    pub fn hz(&self) -> &'static [u16] {
+        match self {
+            Self::Ten(_) => &HZ,
+            Self::Fifteen(_) => &[
+                25, 40, 63, 100, 160, 250, 400, 630, 1000, 1600, 2500, 4000, 6300, 10000, 16000,
+            ],
+            Self::Third(_) => &[
+                20, 25, 31, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000,
+                1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000,
+            ],
+        }
+    }
+    pub fn resized(self, n: usize) -> Self {
+        let mut out = match n {
+            10 => Self::Ten([0; 10]),
+            15 => Self::Fifteen([0; 15]),
+            31 => Self::Third([0; 31]),
+            _ => return self,
+        };
+        let src = self.hz();
+        let target = out.hz();
+        for (v, &f) in out.iter_mut().zip(target) {
+            let j = src.partition_point(|&x| x < f);
+            *v = if j == 0 {
+                self[0]
+            } else if j == src.len() {
+                self[j - 1]
+            } else {
+                let a = src[j - 1] as f32;
+                let t = (f as f32 / a).ln() / (src[j] as f32 / a).ln();
+                (self[j - 1] as f32 + t * (self[j] - self[j - 1]) as f32).round() as i16
+            };
+        }
+        out
+    }
+}
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Settings {
-    pub gain: [i16; 10],
+    pub gain: Gains,
     pub fx: [u8; 5],
     pub pre: i16,
     pub freq: u16,
@@ -13,7 +77,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            gain: [0; 10],
+            gain: Gains::Ten([0; 10]),
             fx: [0; 5],
             pre: 0,
             freq: 1000,
@@ -67,11 +131,12 @@ impl Bell {
 }
 const FADE: usize = 480;
 pub struct Engine {
-    previous: [Bell; 13],
+    previous_len: usize,
+    previous: [Bell; 34],
     remaining: usize,
     pending: Option<Settings>,
     smooth: [f64; 4],
-    filters: [Bell; 13],
+    filters: [Bell; 34],
     delay: Vec<[f64; 2]>,
     pos: usize,
     env: f64,
@@ -82,11 +147,12 @@ pub struct Engine {
 impl Default for Engine {
     fn default() -> Self {
         let mut e = Self {
-            previous: [Bell::default(); 13],
+            previous_len: 13,
+            previous: [Bell::default(); 34],
             remaining: 0,
             pending: None,
             smooth: [1., 0., 0., 0.],
-            filters: [Bell::default(); 13],
+            filters: [Bell::default(); 34],
             delay: vec![[0.; 2]; 1777],
             pos: 0,
             env: 0.,
@@ -110,17 +176,24 @@ impl Engine {
         if s == self.s {
             return;
         }
+        self.previous_len = self.s.gain.len() + 3;
         self.previous = self.filters;
         self.remaining = FADE;
         self.apply(s);
     }
     fn apply(&mut self, s: Settings) {
-        for (i, h) in HZ.into_iter().enumerate() {
-            self.filters[i].set(h, 1.41, s.gain[i] as f64)
+        let n = s.gain.len();
+        let q = match n {
+            10 => 1.41,
+            15 => 2.14,
+            _ => 4.32,
+        };
+        for (i, &h) in s.gain.hz().iter().enumerate() {
+            self.filters[i].set(h, q, s.gain[i] as f64)
         }
-        self.filters[10].set(s.freq, s.q as f64 / 10., s.peak as f64);
-        self.filters[11].set(3600, 0.8, s.fx[0] as f64 * 0.05);
-        self.filters[12].set(85, 0.7, s.fx[4] as f64 * 0.07);
+        self.filters[n].set(s.freq, s.q as f64 / 10., s.peak as f64);
+        self.filters[n + 1].set(3600, 0.8, s.fx[0] as f64 * 0.05);
+        self.filters[n + 2].set(85, 0.7, s.fx[4] as f64 * 0.07);
         self.level = 10f64.powf(s.pre as f64 / 20.);
         self.s = s;
     }
@@ -141,12 +214,12 @@ impl Engine {
             let mut y = dry;
             for (i, x) in y.iter_mut().enumerate() {
                 *x *= level;
-                for b in &mut self.filters {
+                for b in &mut self.filters[..self.s.gain.len() + 3] {
                     *x = b.run(i, *x)
                 }
                 if self.remaining > 0 {
                     let mut old = dry[i] * level;
-                    for b in &mut self.previous {
+                    for b in &mut self.previous[..self.previous_len] {
                         old = b.run(i, old)
                     }
                     *x += (old - *x) * self.remaining as f64 / FADE as f64;
@@ -192,7 +265,7 @@ mod tests {
         let mut a = [[f32::NAN, 5.]; 8192];
         let mut e = Engine::default();
         e.configure(Settings {
-            gain: [12; 10],
+            gain: Gains::Ten([12; 10]),
             fx: [100; 5],
             ..Default::default()
         });
@@ -260,5 +333,24 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(e.s, Settings::default());
+    }
+}
+
+#[test]
+fn last_band_response_and_switching() {
+    let mut e = Engine::default();
+    for n in [10, 31, 15, 10] {
+        let mut s = Settings::default();
+        s.gain = s.gain.resized(n);
+        s.gain[n - 1] = 6;
+        let hz = s.gain.hz()[n - 1] as f64;
+        e.configure(s);
+        let mut signal: Vec<_> = (0..9600)
+            .map(|i| [(0.1 * (std::f64::consts::TAU * i as f64 * hz / 48000.).sin()) as f32; 2])
+            .collect();
+        e.process(&mut signal);
+        assert!(signal.iter().flatten().all(|v| v.is_finite()));
+        let energy = signal[4800..].iter().map(|s| s[0] * s[0]).sum::<f32>() / 4800.;
+        assert!((energy - 0.019905).abs() < 0.0001, "{n} bands: {energy}");
     }
 }

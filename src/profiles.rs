@@ -75,7 +75,7 @@ pub fn factory() -> Bank {
         bank.insert(
             name.into(),
             Settings {
-                gain,
+                gain: timbryx_dsp::Gains::Ten(gain),
                 fx,
                 pre,
                 ..Default::default()

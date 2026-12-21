@@ -3,7 +3,7 @@ fn main() {
     let mut e = Engine::default();
     e.configure(Settings {
         fx: [50; 5],
-        gain: [2; 10],
+        gain: Gains::Ten([2; 10]),
         peak: -3,
         ..Default::default()
     });

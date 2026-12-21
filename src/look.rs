@@ -1,7 +1,7 @@
 use iced::{Color, Theme, widget::button};
 use serde::{Deserialize, Serialize};
 pub const STYLES: [(&str, [&str; 3]); 20] = [
-    ("Pulso", ["#101013", "#F7F4FA", "#FF476C"]),
+    ("Pulso", ["#19191B", "#F7F4FA", "#FF345C"]),
     ("Neón", ["#10101D", "#F3F6FF", "#51CFFF"]),
     ("Lima", ["#121811", "#EFFBEF", "#B0EF51"]),
     ("Arena", ["#FFF4E3", "#342620", "#A03415"]),

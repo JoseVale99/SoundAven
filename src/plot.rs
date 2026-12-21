@@ -1,4 +1,4 @@
-use super::{HZ, Msg, Settings};
+use super::{Msg, Settings};
 use iced::{
     Point, Rectangle, Renderer, Theme, mouse,
     widget::{
@@ -30,7 +30,8 @@ impl canvas::Program<Msg> for Curve {
                 let reset = matches!(e, ButtonPressed(Button::Right));
                 let i = if matches!(e, ButtonPressed(_)) {
                     let p = c.position_in(b)?;
-                    let i = ((p.x / b.width * 10.) as usize).min(9);
+                    let i = ((p.x / b.width * self.0.gain.len() as f32) as usize)
+                        .min(self.0.gain.len() - 1);
                     if !reset {
                         *drag = Some(i)
                     }
@@ -39,6 +40,10 @@ impl canvas::Program<Msg> for Curve {
                     (*drag)?
                 };
                 let mut s = self.0;
+                if i >= s.gain.len() {
+                    *drag = None;
+                    return None;
+                }
                 s.gain[i] = if reset {
                     0
                 } else {
@@ -72,9 +77,10 @@ impl canvas::Program<Msg> for Curve {
         let mut f = Frame::new(r, b.size());
         let p = t.palette();
         let h = b.height;
+        let n = self.0.gain.len();
         let point = |i: usize| {
             Point::new(
-                (i as f32 + 0.5) * b.width / 10.,
+                (i as f32 + 0.5) * b.width / n as f32,
                 h / 2. - self.0.gain[i] as f32 * (h - 60.) / 24.,
             )
         };
@@ -84,7 +90,7 @@ impl canvas::Program<Msg> for Curve {
             &line(Point::new(0., h / 2.), Point::new(b.width, h / 2.)),
             grid,
         );
-        for (i, hz) in HZ.iter().enumerate() {
+        for (i, hz) in self.0.gain.hz().iter().enumerate() {
             let a = point(i);
             f.stroke(&line(Point::new(a.x, 25.), Point::new(a.x, h - 26.)), grid);
             if i > 0 {
@@ -98,26 +104,26 @@ impl canvas::Program<Msg> for Curve {
                 }
             }
             let label = if *hz >= 1000 {
-                format!("{}k", hz / 1000)
+                format!("{}k", *hz as f32 / 1000.)
             } else {
                 hz.to_string()
             };
             for (content, y) in [
-                (label, h - 12.),
+                (label, h - if n == 31 && i % 2 == 1 { 7. } else { 20. }),
                 (format!("{:+}", self.0.gain[i]), a.y - 16.),
             ] {
                 f.fill_text(canvas::Text {
                     content,
                     position: Point::new(a.x, y),
                     color: p.text,
-                    size: 12.into(),
+                    size: if n == 31 { 10.into() } else { 12.into() },
                     align_x: iced::alignment::Horizontal::Center.into(),
                     align_y: iced::alignment::Vertical::Center,
                     ..Default::default()
                 });
             }
         }
-        for i in 0..10 {
+        for i in 0..n {
             for (rad, color) in [
                 (11., p.primary.scale_alpha(0.12)),
                 (6., p.primary),
@@ -135,4 +141,35 @@ fn endpoints() {
         [gain(30., 200.), gain(100., 200.), gain(170., 200.)],
         [12, 0, -12]
     );
+}
+
+pub struct Power;
+impl canvas::Program<Msg> for Power {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        r: &Renderer,
+        t: &Theme,
+        b: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut f = Frame::new(r, b.size());
+        let path = Path::new(|p| {
+            p.move_to(Point::new(12., 1.));
+            p.line_to(Point::new(12., 12.));
+            for i in 0..=40 {
+                let angle = 0.55 + i as f32 * (std::f32::consts::TAU - 1.1) / 40.;
+                let a = Point::new(12. + 9. * angle.sin(), 13. - 9. * angle.cos());
+                if i == 0 { p.move_to(a) } else { p.line_to(a) }
+            }
+        });
+        f.stroke(
+            &path,
+            Stroke::default()
+                .with_width(2.3)
+                .with_color(t.extended_palette().primary.base.text),
+        );
+        vec![f.into_geometry()]
+    }
 }
