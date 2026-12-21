@@ -53,7 +53,7 @@ sleep .6
 menu 2
 pactl list short sinks|grep -w timbryx
 click 30 30
-test "$(grep -c "xdg_toplevel#.*destroy()" $XDG_RUNTIME_DIR/twl)" -ge 2
+test "$(grep -c "xdg_toplevel[#@][0-9]*\.destroy()" $XDG_RUNTIME_DIR/twl)" -ge 2
 kill -0 "$pid"
 python3 - <<'PY'
 import math,subprocess,array,time

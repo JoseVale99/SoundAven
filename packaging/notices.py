@@ -2,7 +2,7 @@
 import json,subprocess,pathlib
 graph=json.loads(subprocess.check_output(["cargo","metadata","--locked","--offline","--format-version","1","--filter-platform","x86_64-unknown-linux-gnu"]))
 for pkg in sorted(graph['packages'],key=lambda p:p['name']):
-    if not pkg['source']: continue
+    if not pkg['source'] and pkg['name'] != 'softbuffer': continue
     root=pathlib.Path(pkg['manifest_path']).parent
     print('\n',pkg['name'],pkg['version'],pkg['license'],pkg['repository'] or '')
     for path in sorted(root.iterdir()):

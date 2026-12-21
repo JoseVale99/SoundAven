@@ -49,8 +49,8 @@ act show "w.minimized=false;"
 gdbus call --session --dest "$bus" --object-path /MenuBar --method com.canonical.dbusmenu.Event 2 clicked '<0>' 0
 sleep 1
 act close "w.closeWindow();"
-grep -E 'xdg_toplevel#[0-9]+\.(configure|close|destroy)' "$dir/log" | tail -16
-grep -q 'xdg_toplevel#.*destroy()' "$dir/log"
+grep -E 'xdg_toplevel[#@][0-9]+\.(configure|close|destroy)' "$dir/log" | tail -16
+grep -q 'xdg_toplevel[#@][0-9]*\.destroy()' "$dir/log"
 service=$pid
 . docs/measure-route.sh
 measure measurement

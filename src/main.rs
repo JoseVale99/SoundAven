@@ -201,7 +201,7 @@ impl App {
                     self.dirty = tx.try_send(self.s).is_err()
                 }
                 self.peak = f32::from_bits(self.meter.peak.swap(0, Ordering::Relaxed));
-                if self.window.is_some() {
+                if self.window.is_some() && !self.minimized {
                     (self.bands, self.rms) = self.meter.read(&mut self.cursor);
                 }
                 if self.worker.as_ref().is_some_and(|w| w.1.is_finished()) {
@@ -309,7 +309,7 @@ impl App {
         let (id, task) = window::open(window::Settings {
             exit_on_close_request: false,
             decorations: false,
-            size: iced::Size::new(1050., 765.),
+            size: iced::Size::new(1000., 700.),
             min_size: Some(iced::Size::new(940., 580.)),
             ..Default::default()
         });
@@ -363,6 +363,7 @@ impl App {
                 };
                 return match w {
                     Win::Close if self.tray_ready => {
+                        self.minimized = false;
                         self.window = None;
                         window::close(id)
                     }
@@ -932,7 +933,11 @@ fn main() -> iced::Result {
                 .unwrap_or(Theme::TokyoNight)
         })
         .subscription(|app: &App| {
-            let meter = if app.worker.is_some() {
+            // Older Wayland compositors can retain both drawing buffers while
+            // minimized. Stop scheduling frames until focus or a tray action.
+            let meter = if app.minimized && !app.dirty {
+                iced::Subscription::none()
+            } else if app.worker.is_some() {
                 iced::time::every(Duration::from_millis(if app.window.is_some() {
                     60
                 } else {
