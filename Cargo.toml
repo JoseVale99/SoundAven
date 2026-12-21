@@ -18,3 +18,7 @@ pkg-config="0.3"
 
 [patch.crates-io]
 softbuffer = { path = "vendor/softbuffer" }
+
+# Keep sample processing optimized even when debugging the UI.
+[profile.dev.package.timbryx-dsp]
+opt-level = 3

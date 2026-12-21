@@ -122,6 +122,9 @@ impl Bell {
         }
     }
     fn run(&mut self, i: usize, x: f64) -> f64 {
+        if self.c[0] == 1. {
+            return x;
+        }
         let [b, c, d, e, f] = self.c;
         let z = &mut self.z[i];
         let y = b * x + z[0];
@@ -192,8 +195,8 @@ impl Engine {
             self.filters[i].set(h, q, s.gain[i] as f64)
         }
         self.filters[n].set(s.freq, s.q as f64 / 10., s.peak as f64);
-        self.filters[n + 1].set(3600, 0.8, s.fx[0] as f64 * 0.05);
-        self.filters[n + 2].set(85, 0.7, s.fx[4] as f64 * 0.07);
+        self.filters[n + 1].set(3600, 0.6, s.fx[0] as f64 * 0.08);
+        self.filters[n + 2].set(85, 0.6, s.fx[4] as f64 * 0.09);
         self.level = 10f64.powf(s.pre as f64 / 20.);
         self.s = s;
     }
@@ -233,12 +236,18 @@ impl Engine {
                     self.configure(next)
                 }
             }
+            // Stagger early reflections by ear and diffuse the late return.
+            let early_l = self.delay[(self.pos + 966) % self.delay.len()][1];
+            let early_r = self.delay[(self.pos + 674) % self.delay.len()][0];
             let [l, r] = self.delay[self.pos];
-            self.delay[self.pos] = [y[0] + r * 0.41, y[1] + l * 0.41];
+            self.delay[self.pos] = [
+                y[0] + r * 0.43 + early_l * 0.16,
+                y[1] + l * 0.43 + early_r * 0.16,
+            ];
             self.pos = (self.pos + 1) % self.delay.len();
             let side = (y[0] - y[1]) * width * 0.25;
-            y[0] += side + r * room * 0.23;
-            y[1] += -side + l * room * 0.23;
+            y[0] += side + (early_l * 0.20 + r * 0.25) * room;
+            y[1] += -side + (early_r * 0.20 + l * 0.25) * room;
             let peak = y[0].abs().max(y[1].abs());
             self.env += (peak - self.env) * if peak > self.env { 0.01 } else { 0.00015 };
             let gain = (1. + boost * 0.65) / (1. + boost * (self.env - 0.18).max(0.) * 1.8);
@@ -353,4 +362,39 @@ fn last_band_response_and_switching() {
         let energy = signal[4800..].iter().map(|s| s[0] * s[0]).sum::<f32>() / 4800.;
         assert!((energy - 0.019905).abs() < 0.0001, "{n} bands: {energy}");
     }
+}
+
+#[test]
+fn audible_effects_and_extremes() {
+    fn rms(s: Settings, hz: f32) -> f32 {
+        let mut e = Engine::default();
+        e.configure(s);
+        let mut a = vec![[0.; 2]; 24000];
+        for (i, f) in a.iter_mut().enumerate() {
+            *f = [0.05 * (std::f32::consts::TAU * hz * i as f32 / 48000.).sin(); 2]
+        }
+        e.process(&mut a);
+        (a[12000..].iter().map(|f| f[0] * f[0]).sum::<f32>() / 12000.).sqrt()
+    }
+    for (band, hz) in [(0, 31.), (9, 16000.)] {
+        let mut s = Settings::default();
+        s.gain[band] = 9;
+        let high = rms(s, hz);
+        s.gain[band] = -9;
+        assert!(high > 7. * rms(s, hz));
+    }
+    for (index, hz) in [(0, 3600.), (4, 85.)] {
+        let mut s = Settings::default();
+        s.fx[index] = 100;
+        assert!(rms(s, hz) > 2.3 * rms(Settings::default(), hz));
+    }
+    let mut e = Engine::default();
+    e.configure(Settings {
+        fx: [0, 100, 0, 0, 0],
+        ..Default::default()
+    });
+    let mut a = vec![[0.; 2]; 10000];
+    a[4000] = [0.2; 2];
+    e.process(&mut a);
+    assert!(a[4811][0] > 0.03 && a[5103][1] > 0.03 && a[5777][0] > 0.04);
 }
