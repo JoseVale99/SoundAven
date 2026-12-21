@@ -1,6 +1,8 @@
 use iced::widget::column;
 mod audio;
+mod look;
 use iced::{Element, Length::Fill, Theme, widget::*};
+use look::{Look, STYLES, action, soft};
 use std::{
     sync::{
         Arc,
@@ -24,7 +26,9 @@ struct App {
     meter: Arc<AtomicU32>,
     peak: f32,
     status: String,
-    es: bool,
+    remembered: [u8; 5],
+    look: Look,
+    draft: Option<Look>,
 }
 #[derive(Debug, Clone)]
 enum Msg {
@@ -36,6 +40,11 @@ enum Msg {
     Load,
     Tick,
     Lang,
+    Open,
+    Apply,
+    Cancel,
+    Style(usize),
+    Color(usize, String),
 }
 fn path() -> std::path::PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
@@ -53,7 +62,13 @@ impl Drop for App {
 impl App {
     fn new() -> Self {
         let mut a = Self::default();
-        a.es = std::env::var("LANG").unwrap_or_default().starts_with("es");
+        a.look = Look::load();
+        if std::env::args_os()
+            .nth(1)
+            .is_some_and(|v| v == "--settings")
+        {
+            a.update(Msg::Open)
+        }
         a.update(Msg::Refresh);
         if path().exists() {
             a.update(Msg::Load)
@@ -73,7 +88,37 @@ impl App {
     }
     fn update(&mut self, m: Msg) {
         match m {
-            Msg::Lang => self.es = !self.es,
+            Msg::Open => self.draft = Some(self.look.clone()),
+            Msg::Cancel => self.draft = None,
+            Msg::Apply => {
+                if let Some(d) = &self.draft
+                    && d.theme().is_some()
+                {
+                    match d.save() {
+                        Ok(()) => {
+                            self.look = d.clone();
+                            self.draft = None;
+                            self.status.clear()
+                        }
+                        Err(e) => self.status = e.to_string(),
+                    }
+                }
+            }
+            Msg::Lang => {
+                if let Some(d) = &mut self.draft {
+                    d.es = !d.es
+                }
+            }
+            Msg::Style(i) => {
+                if let Some(d) = &mut self.draft {
+                    d.colors = STYLES[i].1.map(String::from)
+                }
+            }
+            Msg::Color(i, v) => {
+                if let Some(d) = &mut self.draft {
+                    d.colors[i] = v.chars().take(7).collect()
+                }
+            }
             Msg::Tick => {
                 self.peak = f32::from_bits(self.meter.swap(0, Ordering::Relaxed));
                 if self.worker.as_ref().is_some_and(|w| w.1.is_finished()) {
@@ -101,6 +146,11 @@ impl App {
                 }
             }
             Msg::Set(s) => {
+                for (old, new) in self.remembered.iter_mut().zip(self.s.fx) {
+                    if new != 0 {
+                        *old = new
+                    }
+                }
                 self.s = s;
                 if let Some((tx, _)) = &self.worker {
                     let _ = tx.send(s);
@@ -126,7 +176,137 @@ impl App {
         }
     }
     fn view(&self) -> Element<'_, Msg> {
-        let t = |en, es| if self.es { es } else { en };
+        let t = |en, es| {
+            if self.draft.as_ref().unwrap_or(&self.look).es {
+                es
+            } else {
+                en
+            }
+        };
+        if let Some(d) = &self.draft {
+            let mut choices = Row::new().spacing(10);
+            for (i, (name, colors)) in STYLES.iter().enumerate() {
+                let bg = look::hex(colors[0]).unwrap();
+                let accent = look::hex(colors[2]).unwrap();
+                let selected = d.colors == colors.map(String::from);
+                choices = choices.push(
+                    button(
+                        column![
+                            text("━━━━").color(accent),
+                            text(*name).color(look::hex(colors[1]).unwrap())
+                        ]
+                        .spacing(14),
+                    )
+                    .padding(16)
+                    .width(Fill)
+                    .style(move |_, status| button::Style {
+                        background: Some(bg.into()),
+                        border: iced::Border {
+                            radius: 12.into(),
+                            width: if selected || status == button::Status::Hovered {
+                                2.
+                            } else {
+                                0.
+                            },
+                            color: accent,
+                        },
+                        ..Default::default()
+                    })
+                    .on_press(Msg::Style(i)),
+                )
+            }
+            let mut fields = Column::new().spacing(16);
+            for (i, label) in [
+                t("Background", "Fondo"),
+                t("Text", "Texto"),
+                t("Accent", "Acento"),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let color = look::hex(&d.colors[i]).unwrap_or(iced::Color::TRANSPARENT);
+                fields = fields.push(
+                    row![
+                        text(label).width(130),
+                        container(iced::widget::Space::new())
+                            .width(32)
+                            .height(32)
+                            .style(move |_| container::Style {
+                                background: Some(color.into()),
+                                border: iced::Border::default().rounded(8),
+                                ..Default::default()
+                            }),
+                        text_input("#RRGGBB", &d.colors[i])
+                            .on_input(move |v| Msg::Color(i, v))
+                            .padding(10)
+                            .width(160)
+                    ]
+                    .align_y(iced::Center)
+                    .spacing(16),
+                )
+            }
+            let valid = d.theme().is_some();
+            return scrollable(
+                column![
+                    row![
+                        text(t("Appearance", "Apariencia")).size(30).width(Fill),
+                        button(if d.es {
+                            "Español / EN"
+                        } else {
+                            "English / ES"
+                        })
+                        .style(soft)
+                        .padding([10, 16])
+                        .on_press(Msg::Lang)
+                    ]
+                    .align_y(iced::Center),
+                    text(t(
+                        "Choose a theme or customize the colors below.",
+                        "Elige un tema o personaliza los colores."
+                    )),
+                    choices,
+                    container(
+                        column![
+                            text(t("Custom palette", "Paleta personalizada")).size(20),
+                            fields,
+                            text(if valid {
+                                t("Live preview", "Vista previa en vivo")
+                            } else {
+                                t(
+                                    "Check hex values and contrast",
+                                    "Revisa el formato #RRGGBB y el contraste",
+                                )
+                            }),
+                            progress_bar(0.0..=1.0, self.peak).girth(6)
+                        ]
+                        .spacing(20)
+                    )
+                    .width(Fill)
+                    .padding(24)
+                    .style(container::rounded_box),
+                    text(&self.status),
+                    row![
+                        button(t("Reset", "Restablecer"))
+                            .style(soft)
+                            .padding([10, 16])
+                            .on_press(Msg::Style(0)),
+                        iced::widget::Space::new().width(Fill),
+                        button(t("Cancel", "Cancelar"))
+                            .style(soft)
+                            .padding([10, 16])
+                            .on_press(Msg::Cancel),
+                        button(t("Save changes", "Guardar cambios"))
+                            .style(action)
+                            .padding([10, 16])
+                            .on_press_maybe(valid.then_some(Msg::Apply))
+                    ]
+                    .spacing(10)
+                ]
+                .spacing(22)
+                .padding(32),
+            )
+            .into();
+        }
         let s = self.s;
         let active = self.worker.is_some();
         let device: Element<'_, Msg> = if active {
@@ -138,7 +318,9 @@ impl App {
         } else {
             row![
                 pick_list(self.devices.as_slice(), self.device.as_ref(), Msg::Device).width(Fill),
-                button("↻").on_press(Msg::Refresh)
+                button(t("Refresh", "Actualizar"))
+                    .style(soft)
+                    .on_press(Msg::Refresh)
             ]
             .spacing(8)
             .into()
@@ -149,7 +331,7 @@ impl App {
             eq = eq.push(
                 column![
                     button(text(format!("{v:+}")).size(13))
-                        .style(button::secondary)
+                        .style(soft)
                         .on_press(Msg::Set({
                             let mut p = s;
                             p.gain[i] = 0;
@@ -160,7 +342,7 @@ impl App {
                         p.gain[i] = x;
                         Msg::Set(p)
                     })
-                    .height(164),
+                    .height(138),
                     text(if *hz >= 1000 {
                         format!("{}k", hz / 1000)
                     } else {
@@ -173,7 +355,9 @@ impl App {
                 .width(Fill),
             )
         }
-        let mut fx = Column::new().spacing(10);
+        let mut fx = Column::new()
+            .push(text(t("Effects", "Efectos")).size(20))
+            .spacing(7);
         for (i, name) in [
             t("Clarity", "Claridad"),
             t("Room", "Ambiente"),
@@ -184,16 +368,49 @@ impl App {
         .into_iter()
         .enumerate()
         {
+            let hint = [
+                t("Presence at 3.6 kHz", "Presencia en 3,6 kHz"),
+                t("Cross-channel reflections", "Reflexiones entre canales"),
+                t("Widen the stereo image", "Amplía la imagen estéreo"),
+                t(
+                    "Compress peaks and raise quiet passages",
+                    "Comprime picos y eleva pasajes suaves",
+                ),
+                t("Boost around 85 Hz", "Refuerzo alrededor de 85 Hz"),
+            ][i];
+            let recalled = if self.remembered[i] > 0 {
+                self.remembered[i]
+            } else {
+                25
+            };
             fx = fx.push(
                 row![
-                    text(name).width(100),
+                    checkbox(s.fx[i] > 0).on_toggle(move |on| {
+                        let mut p = s;
+                        p.fx[i] = if on { recalled } else { 0 };
+                        Msg::Set(p)
+                    }),
+                    tooltip(
+                        text(name).width(86),
+                        text(hint).size(14),
+                        tooltip::Position::Top
+                    )
+                    .style(container::rounded_box),
                     slider(0..=100, s.fx[i], move |v| {
                         let mut p = s;
                         p.fx[i] = v;
                         Msg::Set(p)
                     }),
-                    text(s.fx[i]).width(36)
+                    button(text(format!("{}%", s.fx[i])).size(13))
+                        .width(52)
+                        .style(soft)
+                        .on_press(Msg::Set({
+                            let mut p = s;
+                            p.fx[i] = 0;
+                            p
+                        }))
                 ]
+                .align_y(iced::Center)
                 .spacing(10),
             )
         }
@@ -211,26 +428,35 @@ impl App {
         scrollable(
             column![
                 row![
-                    text("Timbryx").size(32).width(Fill),
-                    button("EN / ES")
-                        .style(button::secondary)
-                        .on_press(Msg::Lang),
+                    text("Timbryx").size(30).width(Fill),
+                    button(t("Settings", "Configuración"))
+                        .padding([10, 16])
+                        .style(soft)
+                        .on_press(Msg::Open),
                     button(if active {
                         t("Stop", "Detener")
                     } else {
                         t("Start", "Iniciar")
                     })
+                    .style(action)
+                    .padding([10, 22])
                     .on_press_maybe(self.device.as_ref().map(|_| Msg::Toggle))
                 ]
                 .spacing(12),
                 device,
-                text(&self.status).size(14),
+                (!self.status.is_empty()).then(|| text(&self.status).size(14)),
                 row![
-                    button(t("Flat", "Plano")).on_press(Msg::Set(Settings::default())),
-                    button(t("Music", "Música")).on_press(Msg::Set(music)),
-                    button(t("Speech", "Voz")).on_press(Msg::Set(voice)),
-                    button(t("Save", "Guardar")).on_press(Msg::Save),
-                    button(t("Load", "Cargar")).on_press(Msg::Load),
+                    button(t("Flat", "Plano"))
+                        .style(soft)
+                        .on_press(Msg::Set(Settings::default())),
+                    button(t("Music", "Música"))
+                        .style(soft)
+                        .on_press(Msg::Set(music)),
+                    button(t("Speech", "Voz"))
+                        .style(soft)
+                        .on_press(Msg::Set(voice)),
+                    button(t("Save", "Guardar")).style(soft).on_press(Msg::Save),
+                    button(t("Load", "Cargar")).style(soft).on_press(Msg::Load),
                     checkbox(s.bypass)
                         .label("Bypass")
                         .on_toggle(move |bypass| Msg::Set(Settings { bypass, ..s }))
@@ -239,7 +465,7 @@ impl App {
                 container(
                     column![
                         row![
-                            text("EQ   /   Hz").width(Fill),
+                            text(t("Equalizer", "Ecualizador")).size(20).width(Fill),
                             text(format!("Pre   {:+} dB", s.pre)),
                             slider(-12..=12, s.pre, move |pre| Msg::Set(Settings { pre, ..s }))
                                 .width(170)
@@ -252,26 +478,46 @@ impl App {
                 .style(container::rounded_box)
                 .padding(20),
                 row![
-                    fx,
-                    column![
-                        text(t("Parametric", "Paramétrico")),
-                        text(format!("{} Hz", s.freq)),
-                        slider(20..=20000, s.freq, move |freq| Msg::Set(Settings {
-                            freq,
-                            ..s
-                        })),
-                        text(format!("Q {:.1}", s.q as f32 / 10.)),
-                        slider(2..=100, s.q, move |q| Msg::Set(Settings { q, ..s })),
-                        text(format!("{:+} dB", s.peak)),
-                        slider(-12..=12, s.peak, move |peak| Msg::Set(Settings {
-                            peak,
-                            ..s
-                        }))
-                    ]
-                    .spacing(5)
+                    container(fx)
+                        .width(Fill)
+                        .padding(20)
+                        .style(container::rounded_box),
+                    container(
+                        column![
+                            text(t("Parametric", "Paramétrico")).size(20),
+                            text(format!("{} Hz", s.freq)),
+                            slider(20..=20000, s.freq, move |freq| Msg::Set(Settings {
+                                freq,
+                                ..s
+                            })),
+                            text(format!("Q {:.1}", s.q as f32 / 10.)),
+                            slider(2..=100, s.q, move |q| Msg::Set(Settings { q, ..s })),
+                            text(format!("{:+} dB", s.peak)),
+                            slider(-12..=12, s.peak, move |peak| Msg::Set(Settings {
+                                peak,
+                                ..s
+                            }))
+                        ]
+                        .spacing(5)
+                    )
+                    .width(Fill)
+                    .padding(20)
+                    .style(container::rounded_box)
                 ]
-                .spacing(40),
-                progress_bar(0.0..=1.0, self.peak).length(Fill)
+                .spacing(16),
+                row![
+                    text(t("Output", "Salida")).size(13),
+                    progress_bar(0.0..=1.0, self.peak).girth(7).length(Fill),
+                    text(if self.peak > 0. {
+                        format!("{:.1} dBFS", 20. * self.peak.log10())
+                    } else {
+                        "−∞ dBFS".into()
+                    })
+                    .size(13)
+                    .width(82)
+                ]
+                .align_y(iced::Center)
+                .spacing(12)
             ]
             .padding(28)
             .spacing(16),
@@ -282,8 +528,20 @@ impl App {
 fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
         .title("Timbryx")
-        .theme(|_: &App| Theme::TokyoNight)
-        .window_size((890., 790.))
-        .subscription(|_| iced::time::every(Duration::from_millis(60)).map(|_| Msg::Tick))
+        .theme(|a: &App| {
+            a.draft
+                .as_ref()
+                .and_then(Look::theme)
+                .or_else(|| a.look.theme())
+                .unwrap_or(Theme::TokyoNight)
+        })
+        .window_size((940., 820.))
+        .subscription(|app: &App| {
+            if app.worker.is_some() {
+                iced::time::every(Duration::from_millis(60)).map(|_| Msg::Tick)
+            } else {
+                iced::Subscription::none()
+            }
+        })
         .run()
 }
