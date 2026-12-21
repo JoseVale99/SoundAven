@@ -1,5 +1,6 @@
 mod plot;
 mod profiles;
+mod tray;
 use iced::{Center, Task, window};
 #[derive(Clone, Copy, Debug)]
 enum Win {
@@ -27,6 +28,10 @@ type Worker = (
 );
 #[derive(Default)]
 struct App {
+    tray_ready: bool,
+    updates: Option<tray::Updates>,
+    minimized: bool,
+    window: Option<window::Id>,
     bank: profiles::Bank,
     name: String,
     selected: Option<String>,
@@ -47,6 +52,8 @@ struct App {
 }
 #[derive(Debug, Clone)]
 enum Msg {
+    Tray(tray::Event),
+    Focused(window::Id),
     Window(Win),
     Name(String),
     Select(String),
@@ -117,7 +124,7 @@ impl App {
     }
     fn update(&mut self, m: Msg) {
         match m {
-            Msg::Window(_) => {}
+            Msg::Window(_) | Msg::Tray(_) | Msg::Focused(_) => {}
             Msg::Name(v) => self.name = v.chars().take(48).collect(),
             Msg::Select(n) => {
                 if let Some(s) = self.bank.get(&n).copied() {
@@ -180,7 +187,9 @@ impl App {
                     self.dirty = tx.try_send(self.s).is_err()
                 }
                 self.peak = f32::from_bits(self.meter.peak.swap(0, Ordering::Relaxed));
-                (self.bands, self.rms) = self.meter.read(&mut self.cursor);
+                if self.window.is_some() {
+                    (self.bands, self.rms) = self.meter.read(&mut self.cursor);
+                }
                 if self.worker.as_ref().is_some_and(|w| w.1.is_finished()) {
                     self.stop()
                 }
@@ -249,19 +258,100 @@ impl App {
             },
         }
     }
-    fn dispatch(&mut self, m: Msg) -> Task<Msg> {
-        if let Msg::Window(w) = m {
-            return window::latest().and_then(move |id| match w {
-                Win::Close => window::close(id),
-                Win::Min => window::minimize(id, true),
-                Win::Max => window::toggle_maximize(id),
-                Win::Drag => window::drag(id),
-            });
+    fn show(&mut self) -> Task<Msg> {
+        // Wayland has no xdg_toplevel.unset_minimized. Recreate only the surface.
+        let old = if std::mem::take(&mut self.minimized)
+            && std::env::var_os("WAYLAND_DISPLAY").is_some()
+        {
+            self.window.take()
+        } else {
+            None
+        };
+        if let Some(id) = self.window {
+            return Task::batch([window::minimize(id, false), window::gain_focus(id)]);
         }
-        self.update(m);
+        let (id, task) = window::open(window::Settings {
+            exit_on_close_request: false,
+            decorations: false,
+            size: iced::Size::new(1050., 765.),
+            min_size: Some(iced::Size::new(940., 580.)),
+            ..Default::default()
+        });
+        self.window = Some(id);
+        Task::batch([old.map(window::close).unwrap_or_default(), task.discard()])
+    }
+    fn tray_state(&self) -> tray::State {
+        tray::State {
+            es: self.look.es,
+            active: self.worker.is_some(),
+            bypass: self.s.bypass,
+        }
+    }
+    fn boot() -> (Self, Task<Msg>) {
+        let mut app = Self::new();
+        let (updates, tray) = tray::start(app.tray_state());
+        app.updates = Some(updates);
+        let task = Task::batch([app.show(), tray]);
+        (app, task)
+    }
+    fn dispatch(&mut self, m: Msg) -> Task<Msg> {
+        use tray::Event;
+        let before = self.tray_state();
+        match m {
+            Msg::Focused(id) if self.window == Some(id) => self.minimized = false,
+            Msg::Tray(Event::Ready) => self.tray_ready = true,
+            Msg::Tray(Event::Lost) => {
+                self.tray_ready = false;
+                if self.window.is_none() {
+                    return self.show();
+                }
+            }
+            Msg::Tray(Event::Show) => return self.show(),
+            Msg::Tray(Event::Toggle) => self.update(Msg::Toggle),
+            Msg::Tray(Event::Bypass) => self.update(Msg::Set(Settings {
+                bypass: !self.s.bypass,
+                ..self.s
+            })),
+            Msg::Tray(Event::Quit) => {
+                self.stop();
+                return iced::exit();
+            }
+            Msg::Window(w) => {
+                let Some(id) = self.window else {
+                    return Task::none();
+                };
+                return match w {
+                    Win::Close if self.tray_ready => {
+                        self.window = None;
+                        window::close(id)
+                    }
+                    Win::Close => {
+                        self.stop();
+                        iced::exit()
+                    }
+                    Win::Min => {
+                        self.minimized = true;
+                        window::minimize(id, true)
+                    }
+                    Win::Max => window::toggle_maximize(id),
+                    Win::Drag => window::drag(id),
+                };
+            }
+            msg => self.update(msg),
+        }
+        let state = self.tray_state();
+        if before != state
+            && let Some(tx) = &self.updates
+        {
+            let _ = tx.unbounded_send(state);
+        }
+        if self.window.is_none() && before.active && !state.active && !self.status.is_empty() {
+            return self.show();
+        }
+
         Task::none()
     }
-    fn view(&self) -> Element<'_, Msg> {
+    fn view(&self, _id: window::Id) -> Element<'_, Msg> {
         let control = |label: &'static str, w| {
             button(text(label).size(19).center().width(24))
                 .padding([4, 5])
@@ -269,7 +359,18 @@ impl App {
                 .on_press(Msg::Window(w))
         };
         let bar = row![
-            control("×", Win::Close),
+            tooltip(
+                control("×", Win::Close),
+                text(match (self.tray_ready, self.look.es) {
+                    (true, true) => "Ocultar en la bandeja",
+                    (true, false) => "Hide in tray",
+                    (false, true) => "Salir",
+                    _ => "Quit",
+                })
+                .size(13),
+                tooltip::Position::Bottom
+            )
+            .style(container::rounded_box),
             control("−", Win::Min),
             control("□", Win::Max),
             container(rule::vertical(1)).height(20),
@@ -775,27 +876,34 @@ fn main() -> iced::Result {
             std::process::exit(2)
         }
     }
-    iced::application(App::new, App::dispatch, App::view)
+    iced::daemon(App::boot, App::dispatch, App::view)
         .title("Timbryx")
-        .theme(|a: &App| {
+        .theme(|a: &App, _: window::Id| {
             a.draft
                 .as_ref()
                 .and_then(Look::theme)
                 .or_else(|| a.look.theme())
                 .unwrap_or(Theme::TokyoNight)
         })
-        .window(iced::window::Settings {
-            decorations: false,
-            size: iced::Size::new(1050., 765.),
-            min_size: Some(iced::Size::new(940., 580.)),
-            ..Default::default()
-        })
         .subscription(|app: &App| {
-            if app.worker.is_some() {
-                iced::time::every(Duration::from_millis(60)).map(|_| Msg::Tick)
+            let meter = if app.worker.is_some() {
+                iced::time::every(Duration::from_millis(if app.window.is_some() {
+                    60
+                } else {
+                    500
+                }))
+                .map(|_| Msg::Tick)
             } else {
                 iced::Subscription::none()
-            }
+            };
+            iced::Subscription::batch([
+                meter,
+                window::events().filter_map(|(id, event)| match event {
+                    window::Event::Focused => Some(Msg::Focused(id)),
+                    window::Event::CloseRequested => Some(Msg::Window(Win::Close)),
+                    _ => None,
+                }),
+            ])
         })
         .run()
 }
