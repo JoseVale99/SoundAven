@@ -1,26 +1,34 @@
 # Timbryx
-Entorno experimental para Linux con Rust, PipeWire, WirePlumber y pw-dump. Compila con pkg-config, compilador C y pipewire-devel en Fedora o libpipewire-0.3-dev en Debian y Ubuntu.
+Ecualizador estéreo para Linux con procesamiento nativo en PipeWire, motor Rust e interfaz Iced. Elige entre 10, 15 y 31 bandas y guarda tus ajustes por perfil.
 
-Ejecuta `cargo run --locked`. Baja el volumen, elige una salida física y pulsa Iniciar. Selecciona Timbryx como salida del sistema. Las aplicaciones con salida fija pueden requerir selección manual. Evita redirigir la reproducción de Timbryx a sí misma. Vuelve a la salida física antes de detenerlo.
+![Perfil personalizado Studio en 31 bandas con señal de prueba en PipeWire](docs/mixer.png)
+
+## Primer inicio
+
+Necesitas Rust estable, Cargo, PipeWire, WirePlumber y pw-dump. Compila con pkg-config, compilador C y pipewire-devel en Fedora o libpipewire-0.3-dev en Debian y Ubuntu.
+
+Ejecuta `cargo run --locked`. Baja el volumen, elige una salida física y pulsa el botón circular de encendido. Selecciona Timbryx como salida del sistema. Las aplicaciones con salida fija pueden requerir selección manual. Evita redirigir la reproducción de Timbryx a sí misma. Vuelve a la salida física antes de detenerlo.
 
 ## Personalización
 
 Configuración abre veinte temas y permite editar fondo, texto y acento en #RRGGBB. Guarda los cambios o cancela la vista previa. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --locked -- --settings`.
 
-Pulsa el valor de una banda o efecto para llevarlo a cero. La casilla de efecto recupera su última intensidad durante la sesión. Guardar sobrescribe el perfil local en $XDG_CONFIG_HOME/timbryx/profile-v1.json (por defecto ~/.config/timbryx). Cargar lo recupera. El inicio también lo carga.
+Haz clic derecho en una banda o pulsa el porcentaje de un efecto para llevarlo a cero. La casilla de efecto recupera su última intensidad durante la sesión. Guardar sesión sobrescribe el perfil local en $XDG_CONFIG_HOME/timbryx/profile-v1.json (por defecto ~/.config/timbryx). Restaurar lo recupera. El inicio también lo carga.
 
 ## Segundo plano
 
 `cargo run --locked -- --devices` muestra los nodos de salida. `cargo run --locked -- --service NODO` procesa sin ventana. Omite NODO para usar la primera salida de la lista. Usa Ctrl+C para terminarlo. La plantilla packaging/timbryx.service espera el binario en ~/.local/bin y no se instala automáticamente.
 
-Con el servicio activo abre la interfaz y guarda el perfil para enviar cambios al motor en unos 300 ms. Evita pulsar Iniciar porque solo se admite un motor por usuario. El medidor y el espectro requieren el motor integrado de la ventana.
+Con el servicio activo abre la interfaz y guarda el perfil para enviar cambios al motor en unos 300 ms. Evita encender un segundo motor porque solo se admite un motor por usuario. El medidor y el espectro requieren el motor integrado de la ventana.
 
 [Estado y pruebas](docs/status.md) · [Mezclador](docs/mixer.png) · [Apariencia](docs/appearance.png)
 
 ## Perfiles y curva de ecualización
 
+En **Bandas** puedes elegir [10](docs/mode10.png), [15](docs/mode15.png) o [31](docs/mixer.png). Al cambiar de modo, Timbryx interpola las ganancias en una escala logarítmica de frecuencias. Guarda una copia antes de reducir el número de bandas para conservar los ajustes finos. Cada perfil recupera su modo y todas sus ganancias. Los perfiles antiguos de diez bandas siguen funcionando.
+
 El selector superior reúne 12 perfiles de fábrica y tus perfiles locales. Arrastra una banda para cambiar su ganancia entre −12 y +12 dB. Con el botón derecho la devuelves a cero. La curva conecta las ganancias configuradas, no representa una medición acústica.
 
-Escribe un nombre nuevo y pulsa **Guardar perfil** para conservar las bandas, preamplificación, filtro paramétrico, efectos y bypass. Selecciona un perfil propio y pulsa **Actualizar perfil** para sobrescribirlo o escribe otro nombre para guardar una copia. Los nombres de fábrica están reservados. La biblioteca se conserva en presets-v1.json, junto al archivo de sesión. **Guardar sesión** actualiza únicamente el estado de inicio y el perfil que lee el servicio. **Restaurar** vuelve a ese estado.
+Escribe un nombre nuevo y pulsa **Guardar perfil** para conservar el número de bandas, ganancias, preamplificación, filtro paramétrico, efectos y bypass. Selecciona un perfil propio y pulsa **Actualizar perfil** para sobrescribirlo o escribe otro nombre para guardar una copia. Los nombres de fábrica están reservados. La biblioteca se conserva en presets-v1.json, junto al archivo de sesión. **Guardar sesión** actualiza únicamente el estado de inicio y el perfil que lee el servicio. **Restaurar** vuelve a ese estado.
 
 La barra superior incluye cerrar, minimizar y maximizar/restaurar a la izquierda. Arrastra desde el título para mover la ventana o haz doble clic para alternar la maximización. Configuración ofrece 20 temas y edición hexadecimal.

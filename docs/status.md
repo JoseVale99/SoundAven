@@ -24,3 +24,8 @@ Iced con tiny-skia, paleta personalizada y configuración JSON separada del perf
 2. Ampliar modos de EQ y filtros, perfiles, AutoEq, convolución, LUFS, normalización y pruebas perceptuales.
 3. Completar Windows, IPC, bandeja, accesibilidad y traducciones. Validar instalación de la unidad systemd y paquetes en ambas plataformas.
 4. Auditar seguridad, licencias y dependencias. Falta confirmación de identidad, licencia y visibilidad antes del remoto. Mantener 0.1.0-dev local.
+
+## Actualización del ecualizador y ventanas
+Se verificaron 12 pruebas de Rust, incluida la respuesta de la última banda al alternar 10, 31, 15 y 10 filtros y la lectura desde disco de los tres formatos. Los filtros gráficos usan Q de 1,41, 2,14 y 4,32 respectivamente. El modo se deduce de la longitud del arreglo gain.
+
+En Xvfb con Openbox, clics en la barra maximizaron de 1050 × 765 a 1440 × 960, restauraron el tamaño inicial, minimizaron y cerraron el proceso con éxito. En la sesión aislada también se probó el selector 31 → 15 → 10 y se capturó la pantalla con ruido de prueba dirigido a una salida virtual. Falta comprobar los controles directamente en Wayland.

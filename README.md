@@ -1,3 +1,62 @@
 # Timbryx
-Experimental stereo processor for Linux. Requires Rust 2024 edition, a C compiler, pkg-config, PipeWire development headers, WirePlumber and pw-dump. Run cargo run --locked. Choose a physical sink, start the engine and select Timbryx in system output settings. Restore the physical output before stopping. Start at low volume. Avoid routing the playback stream back into Timbryx.
-See [Spanish instructions](README.es.md) and [validation log](docs/status.md). License pending owner confirmation. No distribution authorized.
+
+**A stereo equalizer for Linux with native PipeWire routing, a Rust DSP engine and an Iced desktop interface.** Choose 10, 15 or 31 bands, shape the curve by dragging and save the entire setup under a name.
+
+[Guía en español](README.es.md) · [Appearance](docs/appearance.png) · [Validation log](docs/status.md)
+
+![Timbryx processing a test signal with a custom 31-band profile](docs/mixer.png)
+
+The screenshot shows a user profile called Studio and a live test signal on an isolated PipeWire server. Studio is an example, separate from the 12 factory presets.
+
+## Run locally
+
+Use a current stable Rust toolchain, Cargo, a C compiler, pkg-config and PipeWire headers (pipewire-devel on Fedora or libpipewire-0.3-dev on Debian/Ubuntu). You need PipeWire, WirePlumber and pw-dump in your desktop session.
+
+```sh
+cargo run --locked
+```
+
+1. Turn the volume down. Select your physical output in Timbryx and click the round power button.
+2. Select **Timbryx** in your system sound settings. Apps pinned to specific devices may need manual routing. Keep the Timbryx playback stream on the physical output to prevent feedback.
+3. Play audio and watch the spectrum and meters. Switch back to the physical output before stopping the engine.
+
+## Shape and save a sound
+
+| Mode | Frequency range | Use |
+| --- | --- | --- |
+| [10 bands](docs/mode10.png) | 31 Hz – 16 kHz | Broad tonal changes |
+| [15 bands](docs/mode15.png) | 25 Hz – 16 kHz | Finer adjustments |
+| [31 bands](docs/mixer.png) | 20 Hz – 20 kHz | Third-octave adjustments |
+
+Drag a point up or down within ±12 dB. Right-click to zero it. Switching modes interpolates gains on a logarithmic frequency scale. Save a copy before reducing the band count to preserve narrow adjustments. The curve connects gain settings. The spectrum above it measures processed audio.
+
+- **Save preset** stores the band count, gains, preamp, parametric filter, five effects and bypass. Enter a new name to keep a variation. **Update preset** replaces the named custom entry. Factory names are reserved.
+- **Save session** writes the startup state without changing the library. **Restore** recalls that state. Saving a named preset also saves the session.
+- **Settings** offers 20 themes, background, text and accent colors, and English or Spanish. The title bar supports dragging and double-click maximization.
+
+Profiles, session and appearance live in presets-v1.json, profile-v1.json and appearance-v1.json under `$XDG_CONFIG_HOME/timbryx` or `~/.config/timbryx`. Existing ten-band arrays remain compatible.
+
+## Background operation
+
+```sh
+cargo run --locked -- --devices
+cargo run --locked -- --service
+cargo run --locked -- --settings
+```
+
+Pass a PipeWire node name after --service to choose an output. The service reads saved session changes every 300 ms. Only one engine runs per user. With the service running, use Save session in the GUI and leave its power button off. Live meters require the GUI engine. The [systemd template](packaging/timbryx.service) is optional.
+
+## Development and verification
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked
+cargo build --bins --examples --locked
+bash docs/window-test.sh
+timeout 20 bash docs/probe.sh
+```
+
+The window test needs Xvfb, Openbox, xauth, mcookie, xdotool, xprop and a free display :168. The audio test starts temporary servers and uses D-Bus, PipeWire, WirePlumber, pipewire-pulse, pactl, parec, pacat and Python 3.
+
+Development build. Native Linux stereo processing runs at 48 kHz. Windows integration, hardware qualification, sustained latency measurements and distribution are pending. License pending owner confirmation.
