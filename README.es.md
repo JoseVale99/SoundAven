@@ -53,3 +53,7 @@ El selector superior reúne 12 perfiles de fábrica y tus perfiles locales. Arra
 Escribe un nombre nuevo y pulsa **Guardar perfil** para conservar el número de bandas, ganancias, preamplificación, filtro paramétrico, efectos y bypass. Selecciona un perfil propio y pulsa **Actualizar perfil** para sobrescribirlo o escribe otro nombre para guardar una copia. Los nombres de fábrica están reservados. La biblioteca se conserva en presets-v1.json, junto al archivo de sesión. **Guardar sesión** actualiza únicamente el estado de inicio y el perfil que lee el servicio. **Restaurar** vuelve a ese estado.
 
 La barra superior incluye cerrar, minimizar y maximizar/restaurar a la izquierda. Arrastra desde el título para mover la ventana o haz doble clic para alternar la maximización. Configuración ofrece 20 temas y edición hexadecimal.
+
+## Instaladores locales y rendimiento
+
+Los paquetes de desarrollo para Linux x86-64 se generan en `target/dist`. [Guía de empaquetado](packaging/README.md) · [Resultados de CPU, RAM y latencia](docs/status.md). La compilación local de Fedora 45 necesita glibc 2.43, incluso en formato AppImage.

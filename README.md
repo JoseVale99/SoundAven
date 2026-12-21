@@ -78,3 +78,7 @@ To test the tray with a live desktop StatusNotifierWatcher, run `timeout 40 bash
 Run `timeout 55 bash docs/hotplug-test.sh` to test virtual headphone changes and a private PipeWire restart. From an active Plasma Wayland session, `timeout 45 bash docs/kwin-test.sh` opens a real test window, uses temporary KWin scripts scoped to its PID, and checks audio through isolated virtual sinks with the window closed. Both scripts run from the repository root after building.
 
 Development build. Native Linux stereo processing runs at 48 kHz. Windows integration, hardware qualification, sustained latency measurements and distribution are pending. License pending owner confirmation.
+
+## Local Linux packages
+
+See the [packaging guide](packaging/README.md) for RPM, DEB, AppImage and tar.gz builds and their validation limits. This Fedora 45 build requires glibc 2.43. See the [measurement log](docs/status.md) for process CPU, RSS and digital latency.

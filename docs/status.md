@@ -47,4 +47,22 @@ La prueba sobre el escritorio Plasma utilizó una ventana Wayland de Timbryx con
 
 El registro nativo de PipeWire alimenta la selección de salida en el motor de la aplicación y del servicio. La entrada se mantiene al reemplazar el flujo de reproducción. En ausencia de salida se descarta el audio entrante. Ante la caída del servidor se conserva el motor y se reintenta con esperas de hasta tres segundos.
 
-En el servidor aislado se midieron dos ciclos completos de conexión y desconexión, pérdida y retorno del nodo original y reinicio del servidor. El pico de salida fue 0,199527 para un seno de 1 kHz a 0,1 con +6 dB. Estas pruebas no miden la duración de las interrupciones. Quedan por validar audífonos físicos, perfiles Bluetooth con cambios de nombre y conectores analógicos compartidos.
+En el servidor aislado se midieron dos ciclos completos de conexión y desconexión, pérdida y retorno del nodo original y reinicio del servidor. El pico de salida fue 0,199527 para un seno de 1 kHz a 0,1 con +6 dB. Estas pruebas no miden la duración de las interrupciones. Quedan por validar los perfiles Bluetooth con cambios de nombre y más modelos de hardware.
+
+## Medición local de la versión optimizada · 21 de diciembre de 2026
+
+Equipo Fedora 45 x86-64 con Intel Core i5-10300H, KWin Wayland y PipeWire a 48 kHz. La carga de prueba utilizó 31 bandas y cinco efectos. Se midió el tiempo de CPU del proceso dividido por el tiempo transcurrido y la media de diez lecturas RSS de /proc durante unos diez segundos. El 100 % equivale a un núcleo. Se excluyen el compositor y los demás procesos de audio.
+
+| Modo | CPU de un núcleo | RSS medio |
+| --- | ---: | ---: |
+| Ventana visible con espectro | 5,60 % | 28,32 MiB |
+| Aplicación en bandeja | 1,50 % | 21,25 MiB |
+| Servicio sin interfaz | 1,70 % | 11,99 MiB |
+
+Antes de almacenar en caché la geometría de las bandas, la misma prueba con ventana obtuvo 80,54 % y 28,77 MiB. Son ejecuciones breves, no garantías de consumo sostenido. El servicio se midió antes de la optimización gráfica. Los scripts tools/benchmark.sh y tools/desktop-benchmark.sh usan servidores temporales y destinos virtuales. El segundo abre y cierra una ventana de prueba en la sesión real de Plasma.
+
+**Latencia digital.** Un filtro de medición de PipeWire leyó los dos monitores en el mismo ciclo. En la prueba virtual con efectos, los 11 marcadores se desplazaron 768 muestras (16 ms). En la salida analógica real, tras reconectar el jack, los cinco marcadores con perfil plano dieron 512 muestras (10,67 ms) por correlación. No se midieron el DAC, el transductor ni la latencia acústica. Los perfiles y la planificación de cada grafo difieren, por lo que la diferencia no mide el coste de los efectos.
+
+**Conector físico.** ALSA informó on → off → on y el puerto activo cambió de auriculares a altavoces y de vuelta a auriculares. El nodo de audio interno mantuvo su nombre. El proceso inicial expiró durante la pausa anterior a la verificación de reconexión y se inició uno nuevo para la segunda medición. No se acredita continuidad de un único proceso durante el ciclo físico completo. La primera señal no produjo datos de correlación concluyentes. La segunda se midió con las demás fuentes pausadas y los audífonos fuera de los oídos.
+
+**Paquetes de prueba.** RPM, DEB, AppImage y tar.gz locales, sin firma y sin publicación. La compilación de Fedora requiere glibc 2.43. Ver packaging/README.md para los límites de las pruebas de instalación.

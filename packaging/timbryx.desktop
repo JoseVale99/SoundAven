@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Timbryx
+GenericName=Stereo equalizer
+GenericName[es]=Ecualizador estéreo
+Comment=Adjust system audio with PipeWire
+Comment[es]=Ajusta el audio del sistema con PipeWire
+Exec=timbryx
+Icon=timbryx
+Terminal=false
+Categories=AudioVideo;Audio;Mixer;
+Keywords=PipeWire;Equalizer;EQ;Sound;
+StartupNotify=false
+Actions=Settings;
+
+[Desktop Action Settings]
+Name=Appearance
+Name[es]=Apariencia
+Exec=timbryx --settings
