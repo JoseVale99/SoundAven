@@ -1,0 +1,13 @@
+[Unit]
+Description=Timbryx stereo audio processor
+After=pipewire.service wireplumber.service
+Wants=pipewire.service
+
+[Service]
+ExecStart=%h/.local/bin/timbryx --service
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

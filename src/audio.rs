@@ -82,6 +82,14 @@ pub fn run(device: &str, rx: Receiver<Settings>, meter: Arc<AtomicU32>) -> Resul
     if device == "timbryx" || device.is_empty() {
         return Err("Invalid target".into());
     }
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or("XDG_RUNTIME_DIR missing")?;
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(std::path::PathBuf::from(runtime).join("timbryx.lock"))
+        .map_err(|e| e.to_string())?;
+    lock.try_lock().map_err(|_| "Timbryx is already running")?;
     let target = CString::new(device).map_err(|e| e.to_string())?;
     let mut state = State {
         engine: Engine::default(),

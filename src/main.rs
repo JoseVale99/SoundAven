@@ -1,6 +1,7 @@
 use iced::widget::column;
 mod audio;
 mod look;
+mod service;
 use iced::{Element, Length::Fill, Theme, widget::*};
 use look::{Look, STYLES, action, soft};
 use std::{
@@ -14,7 +15,7 @@ use std::{
 };
 use timbryx_dsp::{HZ, Settings};
 type Worker = (
-    mpsc::Sender<Settings>,
+    mpsc::SyncSender<Settings>,
     thread::JoinHandle<Result<(), String>>,
 );
 #[derive(Default)]
@@ -23,6 +24,7 @@ struct App {
     devices: Vec<String>,
     device: Option<String>,
     worker: Option<Worker>,
+    dirty: bool,
     meter: Arc<AtomicU32>,
     peak: f32,
     status: String,
@@ -120,6 +122,11 @@ impl App {
                 }
             }
             Msg::Tick => {
+                if self.dirty
+                    && let Some((tx, _)) = &self.worker
+                {
+                    self.dirty = tx.try_send(self.s).is_err()
+                }
                 self.peak = f32::from_bits(self.meter.swap(0, Ordering::Relaxed));
                 if self.worker.as_ref().is_some_and(|w| w.1.is_finished()) {
                     self.stop()
@@ -138,7 +145,7 @@ impl App {
                 if self.worker.is_some() {
                     self.stop()
                 } else if let Some(d) = self.device.clone() {
-                    let (tx, rx) = mpsc::channel();
+                    let (tx, rx) = mpsc::sync_channel(1);
                     let meter = self.meter.clone();
                     self.status.clear();
                     let _ = tx.send(self.s);
@@ -153,7 +160,7 @@ impl App {
                 }
                 self.s = s;
                 if let Some((tx, _)) = &self.worker {
-                    let _ = tx.send(s);
+                    self.dirty = tx.try_send(s).is_err();
                 }
             }
             Msg::Save => {
@@ -526,6 +533,35 @@ impl App {
     }
 }
 fn main() -> iced::Result {
+    let mut args = std::env::args().skip(1);
+    match args.next().as_deref() {
+        Some("--service") => {
+            if let Err(e) = service::serve(args.next()) {
+                eprintln!("{e}");
+                std::process::exit(1)
+            }
+            return Ok(());
+        }
+        Some("--devices") => {
+            match audio::devices() {
+                Ok(devices) => {
+                    for d in devices {
+                        println!("{d}")
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1)
+                }
+            }
+            return Ok(());
+        }
+        None | Some("--settings") => {}
+        _ => {
+            eprintln!("timbryx [--settings | --devices | --service [NODE]]");
+            std::process::exit(2)
+        }
+    }
     iced::application(App::new, App::update, App::view)
         .title("Timbryx")
         .theme(|a: &App| {
@@ -544,4 +580,37 @@ fn main() -> iced::Result {
             }
         })
         .run()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn preferences_round_trip() {
+        if std::env::var_os("TIMBRYX_TEST_CHILD").is_none() {
+            let dir = std::env::temp_dir().join(format!("timbryx-test-{}", std::process::id()));
+            std::fs::create_dir(&dir).unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "tests::preferences_round_trip"])
+                .env("TIMBRYX_TEST_CHILD", "1")
+                .env("XDG_CONFIG_HOME", &dir)
+                .status()
+                .unwrap();
+            std::fs::remove_dir_all(dir).unwrap();
+            assert!(status.success());
+            return;
+        }
+        let mut a = App::default();
+        a.update(Msg::Open);
+        a.update(Msg::Style(3));
+        a.update(Msg::Color(2, "#1144A0".into()));
+        a.update(Msg::Lang);
+        a.update(Msg::Apply);
+        assert!(a.draft.is_none());
+        assert_eq!(Look::load(), a.look);
+        a.update(Msg::Open);
+        a.update(Msg::Style(2));
+        a.update(Msg::Cancel);
+        assert_eq!(Look::load(), a.look);
+    }
 }

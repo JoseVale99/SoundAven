@@ -1,6 +1,8 @@
 #!/bin/bash
 set -eu
 export XDG_RUNTIME_DIR=$(mktemp -d)
+export XDG_CONFIG_HOME=$XDG_RUNTIME_DIR/config
+export XDG_STATE_HOME=$XDG_RUNTIME_DIR/state
 export PULSE_SERVER=unix:$XDG_RUNTIME_DIR/pulse/native
 unset PIPEWIRE_REMOTE
 dbus-run-session -- bash -eu <<'END'
@@ -30,5 +32,15 @@ print('peak',max(data))
 assert .19<max(data)<.21
 PY
 wait $probe
-pactl list short sinks
+target/debug/timbryx --devices | grep -x measurement
+target/debug/timbryx --service measurement &
+service=$!
+sleep 1
+pactl list short sinks | grep -w timbryx
+if target/debug/timbryx --service measurement; then exit 1; fi
+kill "$service"
+wait "$service" || true
+sleep .3
+if pactl list short sinks | grep -w timbryx; then exit 1; fi
+echo "Service stopped and sink removed"
 END
