@@ -104,3 +104,19 @@ En el ensayo del servicio se contaron muestras PCM por encima del umbral en el m
 En las tres sesiones de Plasma se actualizó el paquete nativo a dev6 y se comprobó con clics maximizar, restaurar, minimizar y cerrar. El icono de la bandeja permitió volver a abrir la ventana. Con la ventana cerrada se verificaron el paso de señal con ganancia de +6 dB y los enlaces de ida y vuelta hacia los audífonos virtuales, conservando el mismo identificador de entrada. AppImage con extracción y tar.gz enumeraron el destino y abrieron Ajustes por Wayland. Se verificó la eliminación de ejecutable, lanzador y unidad de usuario al desinstalar. No se probó el montaje con FUSE.
 
 Los paquetes sin firma conservan el límite de glibc 2.35. El parche de softbuffer forma parte del código de esta revisión. Consultar [las instrucciones de compilación](../packaging/README.md) para reproducir el enlace y las pruebas automáticas de paquetes.
+
+## Dev6 en Fedora 45 con conector físico · 21 de diciembre de 2026
+
+Se ejecutó directamente en Plasma Wayland el binario extraído del tar.gz dev6, con perfil plano temporal, entrada estéreo a 48 kHz y el motor de la interfaz gráfica. La suma SHA-256 del ejecutable en /proc coincidió con la del binario de los instaladores.
+
+| Estado | ALSA Headphone Jack | Puerto activo | PID | Series PipeWire de entrada y salida | Retardo digital |
+| --- | --- | --- | ---: | --- | --- |
+| Antes | on | analog-output-headphones | 197361 | 3153 y 3155 | 512 muestras, 10,67 ms |
+| Desconectado | off | analog-output-speaker | 197361 | 3153 y 3155 | Sin señal de prueba |
+| Reconectado | on | analog-output-headphones | 197361 | 3153 y 3155 | 512 muestras, 10,67 ms |
+
+El nodo analógico físico 58 conservó ambos enlaces estéreo. La sesión temporal de systemd mantuvo el mismo InvocationID y NRestarts igual a cero. Se cerró la instancia de prueba después de la segunda medición y se comprobó que la salida predeterminada permanecía en los audífonos.
+
+La correlación normalizada de los cinco marcadores de cada pasada fue 1,0. Se compararon los monitores izquierdos de la entrada virtual y de la salida analógica en el mismo ciclo de PipeWire. Esta medición excluye el DAC, el transductor y la propagación acústica. Tampoco mide la duración del corte al cambiar de puerto. El ensayo acredita la continuidad en este conector compartido. Desconectar una tarjeta USB o cambiar el perfil Bluetooth son casos distintos.
+
+Para repetir la prueba, tools/headphone-probe.py admite --attach PID junto al nombre del nodo de salida. El motor debe estar activo. Se necesitan los auxiliares tools/monitor.c y tools/correlate.c compilados como target/tools/monitor y target/tools/correlate.so. El programa comprueba el conector PCH de esta computadora, el destino estéreo y la propiedad de los nodos. Retirar los audífonos y pausar el resto del audio antes de confirmar cada señal. La captura se analiza en memoria.
