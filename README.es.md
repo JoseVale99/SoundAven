@@ -5,7 +5,7 @@ Ejecuta `cargo run --locked`. Baja el volumen, elige una salida física y pulsa 
 
 ## Personalización
 
-Configuración abre cinco temas y permite editar fondo, texto y acento en #RRGGBB. Guarda los cambios o cancela la vista previa. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --locked -- --settings`.
+Configuración abre veinte temas y permite editar fondo, texto y acento en #RRGGBB. Guarda los cambios o cancela la vista previa. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --locked -- --settings`.
 
 Pulsa el valor de una banda o efecto para llevarlo a cero. La casilla de efecto recupera su última intensidad durante la sesión. Guardar sobrescribe el perfil local en $XDG_CONFIG_HOME/timbryx/profile-v1.json (por defecto ~/.config/timbryx). Cargar lo recupera. El inicio también lo carga.
 
@@ -16,3 +16,11 @@ Pulsa el valor de una banda o efecto para llevarlo a cero. La casilla de efecto 
 Con el servicio activo abre la interfaz y guarda el perfil para enviar cambios al motor en unos 300 ms. Evita pulsar Iniciar porque solo se admite un motor por usuario. El medidor y el espectro requieren el motor integrado de la ventana.
 
 [Estado y pruebas](docs/status.md) · [Mezclador](docs/mixer.png) · [Apariencia](docs/appearance.png)
+
+## Perfiles y curva de ecualización
+
+El selector superior reúne 12 perfiles de fábrica y tus perfiles locales. Arrastra una banda para cambiar su ganancia entre −12 y +12 dB. Con el botón derecho la devuelves a cero. La curva conecta las ganancias configuradas, no representa una medición acústica.
+
+Escribe un nombre nuevo y pulsa **Guardar perfil** para conservar las bandas, preamplificación, filtro paramétrico, efectos y bypass. Selecciona un perfil propio y pulsa **Actualizar perfil** para sobrescribirlo o escribe otro nombre para guardar una copia. Los nombres de fábrica están reservados. La biblioteca se conserva en presets-v1.json, junto al archivo de sesión. **Guardar sesión** actualiza únicamente el estado de inicio y el perfil que lee el servicio. **Restaurar** vuelve a ese estado.
+
+La barra superior incluye cerrar, minimizar y maximizar/restaurar a la izquierda. Arrastra desde el título para mover la ventana o haz doble clic para alternar la maximización. Configuración ofrece 20 temas y edición hexadecimal.
