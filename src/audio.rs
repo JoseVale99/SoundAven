@@ -101,12 +101,12 @@ pub fn run(device: &str, rx: Receiver<Settings>, meter: Arc<AtomicU32>) -> Resul
                 Err(_) => return Ok(()),
             }
         }
-        for (x, b) in frames.iter_mut().flatten().zip(buf.chunks_exact(4)) {
-            *x = f32::from_le_bytes(b.try_into().unwrap())
+        for (x, b) in frames.iter_mut().flatten().zip(buf.as_chunks::<4>().0) {
+            *x = f32::from_le_bytes(*b)
         }
         engine.process(&mut frames);
         let mut peak = 0f32;
-        for (x, b) in frames.iter().flatten().zip(buf.chunks_exact_mut(4)) {
+        for (x, b) in frames.iter().flatten().zip(buf.as_chunks_mut::<4>().0) {
             peak = peak.max(x.abs());
             b.copy_from_slice(&x.to_le_bytes())
         }

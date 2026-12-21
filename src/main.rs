@@ -283,7 +283,7 @@ fn main() -> iced::Result {
     iced::application(App::new, App::update, App::view)
         .title("Timbryx")
         .theme(|_: &App| Theme::TokyoNight)
-        .window_size((890., 730.))
+        .window_size((890., 790.))
         .subscription(|_| iced::time::every(Duration::from_millis(60)).map(|_| Msg::Tick))
         .run()
 }
