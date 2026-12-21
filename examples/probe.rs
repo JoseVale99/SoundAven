@@ -15,6 +15,6 @@ fn main() {
         drop(tx)
     });
     let meter = std::sync::Arc::new(spectrum::Meter::default());
-    audio::run("measurement", rx, meter.clone()).unwrap();
+    audio::run("measurement", rx, meter.clone(), None).unwrap();
     let _ = meter.read(&mut 0);
 }

@@ -37,6 +37,10 @@ struct App {
     selected: Option<String>,
     s: Settings,
     devices: Vec<String>,
+    scanning: bool,
+    scan_error: Option<String>,
+    routed: Option<String>,
+    route_events: Option<mpsc::Receiver<Option<String>>>,
     device: Option<String>,
     worker: Option<Worker>,
     dirty: bool,
@@ -61,6 +65,8 @@ enum Msg {
     Set(Settings),
     Device(String),
     Refresh,
+    Scan,
+    Outputs(Result<Vec<String>, String>),
     Toggle,
     Save,
     Load,
@@ -115,6 +121,8 @@ impl App {
                 .unwrap_or_else(|_| Err("Audio thread failed".into()))
                 .err()
                 .unwrap_or_default();
+            self.route_events = None;
+            self.routed = None;
             self.peak = 0.;
             self.meter = Default::default();
             self.cursor = 0;
@@ -181,6 +189,12 @@ impl App {
                 }
             }
             Msg::Tick => {
+                if let Some(events) = &self.route_events
+                    && let Some(latest) = events.try_iter().last()
+                {
+                    self.routed = latest;
+                }
+
                 if self.dirty
                     && let Some((tx, _)) = &self.worker
                 {
@@ -195,14 +209,31 @@ impl App {
                 }
             }
             Msg::Device(d) => self.device = Some(d),
-            Msg::Refresh => match audio::devices() {
-                Ok(d) => {
-                    self.device = d.first().cloned();
-                    self.devices = d;
-                    self.status.clear()
+            Msg::Refresh => self.update(Msg::Outputs(audio::devices())),
+            Msg::Scan => {}
+            Msg::Outputs(result) => {
+                self.scanning = false;
+                if self.worker.is_some() {
+                    return;
                 }
-                Err(e) => self.status = e,
-            },
+                match result {
+                    Ok(d) => {
+                        if self.scan_error.take().as_deref() == Some(self.status.as_str()) {
+                            self.status.clear();
+                        }
+                        if !self.device.as_ref().is_some_and(|v| d.contains(v)) {
+                            self.device = d.first().cloned();
+                        }
+                        self.devices = d;
+                    }
+                    Err(e) => {
+                        self.scan_error = Some(e.clone());
+                        self.status = e;
+                        self.devices.clear();
+                        self.device = None;
+                    }
+                }
+            }
             Msg::Toggle => {
                 if self.worker.is_some() {
                     self.stop()
@@ -211,7 +242,12 @@ impl App {
                     let meter = self.meter.clone();
                     self.status.clear();
                     let _ = tx.send(self.s);
-                    self.worker = Some((tx, thread::spawn(move || audio::run(&d, rx, meter))))
+                    let (events, receiver) = mpsc::channel();
+                    self.route_events = Some(receiver);
+                    self.worker = Some((
+                        tx,
+                        thread::spawn(move || audio::run(&d, rx, meter, Some(events))),
+                    ))
                 }
             }
             Msg::Set(s) => {
@@ -298,6 +334,11 @@ impl App {
         use tray::Event;
         let before = self.tray_state();
         match m {
+            Msg::Scan | Msg::Refresh if !self.scanning => {
+                self.scanning = true;
+                return Task::perform(async { audio::devices() }, Msg::Outputs);
+            }
+            Msg::Refresh => return Task::none(),
             Msg::Focused(id) if self.window == Some(id) => self.minimized = false,
             Msg::Tray(Event::Ready) => self.tray_ready = true,
             Msg::Tray(Event::Lost) => {
@@ -550,7 +591,12 @@ impl App {
         let active = self.worker.is_some();
         let device: Element<'_, Msg> = if active {
             column![
-                text(self.device.as_deref().unwrap_or_default()).size(15),
+                text(
+                    self.routed
+                        .as_deref()
+                        .unwrap_or(t("Waiting for output…", "Esperando la salida…"))
+                )
+                .size(15),
                 text(t(
                     "Select Timbryx as system output",
                     "Selecciona Timbryx como salida del sistema"
@@ -893,6 +939,8 @@ fn main() -> iced::Result {
                     500
                 }))
                 .map(|_| Msg::Tick)
+            } else if app.window.is_some() && app.draft.is_none() {
+                iced::time::every(Duration::from_secs(3)).map(|_| Msg::Scan)
             } else {
                 iced::Subscription::none()
             };
@@ -911,6 +959,21 @@ fn main() -> iced::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn idle_outputs_refresh_without_overriding_selection() {
+        let mut app = App::default();
+        app.update(Msg::Outputs(Ok(vec!["analog".into(), "usb".into()])));
+        app.update(Msg::Device("usb".into()));
+        app.update(Msg::Outputs(Ok(vec!["hdmi".into(), "usb".into()])));
+        assert_eq!(app.device.as_deref(), Some("usb"));
+        app.update(Msg::Outputs(Ok(vec!["hdmi".into()])));
+        assert_eq!(app.device.as_deref(), Some("hdmi"));
+        app.update(Msg::Outputs(Err("offline".into())));
+        assert!(app.device.is_none());
+        app.update(Msg::Outputs(Ok(vec!["analog".into()])));
+        assert!(app.status.is_empty());
+        assert_eq!(app.device.as_deref(), Some("analog"));
+    }
     #[test]
     fn preferences_round_trip() {
         if std::env::var_os("TIMBRYX_TEST_CHILD").is_none() {

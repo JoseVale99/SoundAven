@@ -22,7 +22,7 @@ pub fn serve(target: Option<String>) -> Result<(), String> {
     let (tx, rx) = mpsc::sync_channel(1);
     let mut current = profile().map_err(|e| e.to_string())?;
     tx.send(current).map_err(|e| e.to_string())?;
-    let worker = thread::spawn(move || audio::run(&device, rx, Default::default()));
+    let worker = thread::spawn(move || audio::run(&device, rx, Default::default(), None));
     while !worker.is_finished() {
         thread::sleep(Duration::from_millis(300));
         if let Ok(next) = profile()
