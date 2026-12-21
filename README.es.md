@@ -7,7 +7,9 @@ Ecualizador estéreo para Linux con procesamiento nativo en PipeWire, motor Rust
 
 Necesitas Rust estable, Cargo, PipeWire, WirePlumber y pw-dump. Compila con pkg-config, compilador C y pipewire-devel en Fedora o libpipewire-0.3-dev en Debian y Ubuntu.
 
-Ejecuta `cargo run --locked`. Baja el volumen, elige una salida física y pulsa el botón circular de encendido. Selecciona Timbryx como salida del sistema. Las aplicaciones con salida fija pueden requerir selección manual. Evita redirigir la reproducción de Timbryx a sí misma. Vuelve a la salida física antes de detenerlo.
+Ejecuta `cargo run --release --locked`. Baja el volumen, elige una salida física y enciende el motor. Timbryx conecta los reproductores compatibles de esa salida al encender y al iniciar la reproducción. Usa `pactl` (pulseaudio-utils) y pipewire-pulse. La salida predeterminada del sistema se conserva. Puedes desactivar la conexión automática en Configuración antes de encender el motor.
+
+Comprueba que aparezca **Procesando audio** y que el espectro se mueva. Si indica **Sin señal**, selecciona Timbryx en la salida del reproductor. Mantén la reproducción del propio Timbryx en la salida física. Desmarca Bypass para escuchar los ajustes.
 
 ## Conectar y desconectar audífonos
 
@@ -34,7 +36,7 @@ Con una bandeja compatible con StatusNotifierItem, pulsa **×** para ocultar la 
 | **Bypass** | Activa o desactiva el procesamiento sin quitar el dispositivo virtual |
 | **Salir** | Detiene el motor y termina Timbryx |
 
-Antes de detener el motor o salir, vuelve a seleccionar la salida física del sistema. Al pasar el puntero por **×** verás si la ventana se ocultará o si la aplicación se cerrará. Si el escritorio no ofrece bandeja, **×** termina Timbryx. Si el anfitrión de la bandeja desaparece con la ventana cerrada, Timbryx intenta volver a mostrarla.
+Si cambiaste manualmente la salida del sistema, vuelve a elegir la salida física antes de salir. Al pasar el puntero por **×** verás si la ventana se ocultará o si la aplicación se cerrará. Si el escritorio no ofrece bandeja, **×** termina Timbryx. Si el anfitrión de la bandeja desaparece con la ventana cerrada, Timbryx intenta volver a mostrarla.
 
 ## Servicio independiente sin interfaz
 
@@ -52,7 +54,7 @@ El selector superior reúne 12 perfiles de fábrica y tus perfiles locales. Arra
 
 Escribe un nombre nuevo y pulsa **Guardar perfil** para conservar el número de bandas, ganancias, preamplificación, filtro paramétrico, efectos y bypass. Selecciona un perfil propio y pulsa **Actualizar perfil** para sobrescribirlo o escribe otro nombre para guardar una copia. Los nombres de fábrica están reservados. La biblioteca se conserva en presets-v1.json, junto al archivo de sesión. **Guardar sesión** actualiza únicamente el estado de inicio y el perfil que lee el servicio. **Restaurar** vuelve a ese estado.
 
-La barra superior incluye cerrar, minimizar y maximizar/restaurar a la izquierda. Arrastra desde el título para mover la ventana o haz doble clic para alternar la maximización. Configuración ofrece 20 temas y edición hexadecimal.
+La barra superior incluye cerrar, minimizar y maximizar/restaurar a la izquierda. Arrastra desde el título para mover la ventana o haz doble clic para alternar la maximización. Configuración ofrece 25 temas y edición hexadecimal.
 
 ## Instaladores locales y rendimiento
 

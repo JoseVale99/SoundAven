@@ -13,12 +13,12 @@ The screenshot shows a user profile called Studio and a live test signal on an i
 Use a current stable Rust toolchain, Cargo, a C compiler, pkg-config and PipeWire headers (pipewire-devel on Fedora or libpipewire-0.3-dev on Debian/Ubuntu). You need PipeWire, WirePlumber and pw-dump in your desktop session.
 
 ```sh
-cargo run --locked
+cargo run --release --locked
 ```
 
 1. Turn the volume down. Select your physical output in Timbryx and click the round power button.
-2. Select **Timbryx** in your system sound settings. Apps pinned to specific devices may need manual routing. Keep the Timbryx playback stream on the physical output to prevent feedback.
-3. Play audio and watch the spectrum and meters. Switch back to the physical output before stopping the engine.
+2. The mixer uses `pactl` (pulseaudio-utils) and pipewire-pulse to connect compatible players on that output at startup and when playback starts. Your system default stays unchanged. Disable automatic connection in Settings before starting the engine to route manually.
+3. Watch for **Processing audio** and a moving spectrum. If silent, select Timbryx in the player's output settings. Keep Timbryx's own playback on the physical output. Disable Bypass to hear changes.
 
 ## Headphone switching
 
@@ -38,7 +38,7 @@ Drag a point up or down within ±12 dB. Right-click to zero it. Switching modes 
 
 - **Save preset** stores the band count, gains, preamp, parametric filter, five effects and bypass. Enter a new name to keep a variation. **Update preset** replaces the named custom entry. Factory names are reserved.
 - **Save session** writes the startup state without changing the library. **Restore** recalls that state. Saving a named preset also saves the session.
-- **Settings** offers 20 themes, background, text and accent colors, and English or Spanish. The title bar supports dragging and double-click maximization.
+- **Settings** offers 25 themes, background, text and accent colors, and English or Spanish. The title bar supports dragging and double-click maximization.
 
 Profiles, session and appearance live in presets-v1.json, profile-v1.json and appearance-v1.json under `$XDG_CONFIG_HOME/timbryx` or `~/.config/timbryx`. Existing ten-band arrays remain compatible.
 

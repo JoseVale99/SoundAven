@@ -3,11 +3,11 @@
 set -euo pipefail
 test "$(uname -m)" = x86_64
 version=0.1.0
-release=0.dev6
+release=0.dev7
 out=$PWD/target/dist
 work=$(mktemp -d "$PWD/target/package.XXXXXX")
 root=$work/tree
-name=timbryx-$version-dev6-x86_64
+name=timbryx-$version-dev7-x86_64
 mkdir -p "$out"
 bin=target/release/timbryx
 test -x "$bin"
@@ -42,7 +42,8 @@ Version: $version
 Release: $release
 Summary: Stereo equalizer for PipeWire
 License: LicenseRef-Pending
-Requires: pipewire-utils, wireplumber, libxkbcommon, fontconfig, libwayland-client, libX11, libxcb, libxkbcommon-x11, libXcursor, libXi, libXrandr
+Recommends: pipewire-pulseaudio
+Requires: pulseaudio-utils, pipewire-utils, wireplumber, libxkbcommon, fontconfig, libwayland-client, libX11, libxcb, libxkbcommon-x11, libXcursor, libXi, libXrandr
 %description
 Local development build of the Timbryx desktop equalizer.
 %install
@@ -62,16 +63,17 @@ cp -a "$root" "$work/deb"
 mkdir "$work/deb/DEBIAN"
 cat > "$work/deb/DEBIAN/control" <<CONTROL
 Package: timbryx
-Version: $version~dev6
+Version: $version~dev7
 Section: sound
 Priority: optional
 Architecture: amd64
 Maintainer: Timbryx local build <local@localhost.invalid>
-Depends: libc6 (>= $glibc), libgcc-s1, libpipewire-0.3-0 | libpipewire-0.3-0t64, pipewire-bin, wireplumber, libxkbcommon0, libfontconfig1, libwayland-client0, libx11-6, libxcb1, libxkbcommon-x11-0, libxcursor1, libxi6, libxrandr2
+Recommends: pipewire-pulse
+Depends: pulseaudio-utils, libc6 (>= $glibc), libgcc-s1, libpipewire-0.3-0 | libpipewire-0.3-0t64, pipewire-bin, wireplumber, libxkbcommon0, libfontconfig1, libwayland-client0, libx11-6, libxcb1, libxkbcommon-x11-0, libxcursor1, libxi6, libxrandr2
 Description: Stereo equalizer for PipeWire
  Local development build with an Iced mixer and optional user service.
 CONTROL
-dpkg-deb --root-owner-group -Zxz --build "$work/deb" "$out/timbryx_${version}~dev6_amd64.deb"
+dpkg-deb --root-owner-group -Zxz --build "$work/deb" "$out/timbryx_${version}~dev7_amd64.deb"
 runtime=target/tools/runtime-x86_64
 bash packaging/fetch-runtime.sh
 cp -a "$root" "$work/AppDir"
