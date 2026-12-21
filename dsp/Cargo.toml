@@ -1,0 +1,7 @@
+[package]
+name="timbryx-dsp"
+version="0.1.0-dev"
+edition="2024"
+publish=false
+[dependencies]
+serde={version="1",features=["derive"]}
