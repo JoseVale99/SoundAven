@@ -6,7 +6,7 @@ El nombre deriva de timbre. Búsqueda web preliminar sin coincidencias exactas. 
 [FxSound](https://github.com/fxsound2/fxsound-app) separa aplicación y DSP, usa JUCE y declara AGPLv3. Referencia funcional de controles y perfiles. Implementación independiente. [EasyEffects](https://github.com/wwmm/easyeffects) sirve de referencia para el procesamiento por cadenas en PipeWire. [CamillaDSP](https://github.com/HEnquist/camilladsp) orienta el diseño por bloques. [AutoEq](https://github.com/jaakkopasanen/AutoEq) queda como formato de importación futuro. Para Windows evaluar APO por endpoint siguiendo el concepto de [Equalizer APO](https://sourceforge.net/projects/equalizerapo/). Faltan prototipo, registro, firma y pruebas en Windows. Investigación de mantenimiento, incidencias y licencias aún parcial. MIT propuesta pendiente de confirmación.
 
 ## ADR 002 · Audio nativo
-Dos pw_stream de libpipewire comparten el reloj del grafo. Con PipeWire anterior a 0.3.50 la captura usa el hilo de audio y el DSP se mantiene en el bucle de control. src/pw.c adapta la API C a Rust y conecta un sink virtual con una reproducción dirigida al nodo elegido. FIFO de 8192 tramas con índices atómicos, relleno con ceros ante falta de datos y descarte de las tramas entrantes que no caben. Control cada 10 ms como máximo de espera solicitada al bucle. pw-dump enumera dispositivos. El motor necesita XDG_RUNTIME_DIR. El archivo timbryx.lock evita motores simultáneos.
+Dos pw_stream de libpipewire comparten el reloj del grafo. La captura copia las muestras en el hilo de audio y el DSP se mantiene en el bucle de control. src/pw.c adapta la API C a Rust y conecta un sink virtual con una reproducción dirigida al nodo elegido. FIFO de 8192 tramas con índices atómicos, relleno con ceros ante falta de datos y descarte de las tramas entrantes que no caben. Control cada 10 ms como máximo de espera solicitada al bucle. pw-dump enumera dispositivos. El motor necesita XDG_RUNTIME_DIR. El archivo timbryx.lock evita motores simultáneos.
 
 El DSP procesa estéreo float32 a 48 kHz. Fundido de 480 muestras entre bancos, suavizado de ganancias, retardo cruzado, expansión Mid/Side, compresión enlazada y límite de pico por muestra. La interfaz lee una instantánea atómica del centro estéreo y calcula FFT de 2048 muestras con ventana Hann, 24 bandas y RMS. Las señales en oposición de fase pueden cancelarse en esta vista. El pico conserva ambos canales.
 
@@ -80,3 +80,27 @@ La prueba de contenedores ejecuta APT o DNF, comprueba las bibliotecas, enumera 
 | Fedora 43 | 2.42 | 1.4.11 | 96 000 | 96 000 |
 
 Las cifras cuentan muestras individuales por encima de 100 en valor absoluto en PCM de 16 bits, con 96 000 esperadas entre ambos canales. La primera captura de Ubuntu quedó un 2,13 % por debajo. No se aisló la causa. La segunda prueba partió de contenedores distintos con la revisión anterior instalada. El binario de la prueba limpia y el de dev2 coincidieron byte por byte. Pasaron la apertura de ventana, la enumeración del dispositivo con los tres formatos aplicables y la eliminación del paquete en las seis ejecuciones. La prueba independiente de +6 dB en Fedora 45 obtuvo un pico de 0,199527 con entrada de 0,1.
+
+## Escritorios Wayland y señal de los audífonos · 21 de diciembre de 2026
+
+Se instalaron los paquetes en contenedores de Fedora 43, Ubuntu 22.04.5 y Debian 12 con sesiones de Plasma, KWin Wayland, bandeja, D-Bus, PipeWire y WirePlumber. Cada cuenta de escritorio ejecutó Timbryx sin DISPLAY. La pantalla exterior de KWin era Xvfb a 1024 × 768 de área anidada. Los clics procedían de la pantalla exterior y se comprobaron las solicitudes y respuestas xdg_toplevel del cliente. El inicio de sesión, systemd de usuario y la aceleración con GPU física quedan fuera de esta prueba. En Ubuntu el compositor anidado falló al recrear un contexto GL. Se repitió la prueba en una sesión nueva con renderizado por software.
+
+La ventana inicial se redujo a 1000 × 700 para que quepan la barra y el panel de Plasma. En KWin 5.24, minimizar podía bloquear la siguiente solicitud de dibujo y la restauración desde la bandeja. El parche local de [softbuffer](../vendor/softbuffer/TIMBRYX.md) evita escribir en memoria aún en uso y permite atender la bandeja. Puede necesitar más memoria si el compositor tarda en liberar los búferes.
+
+En Debian con PipeWire 0.3.65 se observó silencio después de un periodo de inactividad pese a que los puertos seguían conectados. La captura ahora copia las muestras en el hilo de datos en todas las versiones. WirePlumber 0.4.8 de Ubuntu ignoraba target.object al cambiar de salida. Se envían tanto node.target como target.object.
+
+**Prueba física limitada.** Con la revisión dev3 se procesaron tres señales en las sesiones privadas. Se comprobó su amplitud, se redujo a la mitad y se reprodujeron mediante el servidor del anfitrión en el conector de 3,5 mm. No se modificó el volumen del sistema. Se usaron 900 Hz en Ubuntu, 1000 Hz en Debian y 1100 Hz en Fedora. El monitor del anfitrión tenía niveles incompatibles con la amplitud enviada. No se pudo aislar la contribución de cada señal en la mezcla. Esta prueba no mide la ganancia física, la latencia acústica ni el acceso directo de cada distribución a ALSA. Las revisiones posteriores se probaron en salidas aisladas.
+
+### Resultados de dev6
+
+| Sistema | Plasma y KWin | PipeWire | WirePlumber | Inicial | Tras 8 s | Audífonos virtuales | Retorno |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| Ubuntu 22.04.5 | 5.24.7 | 0.3.48 | 0.4.8 | 96 000 | 96 000 | 96 000 | 96 000 |
+| Debian 12 | 5.27.5 | 0.3.65 | 0.4.13 | 96 000 | 95 488 | 96 000 | 96 000 |
+| Fedora 43 | 6.7.6 | 1.4.11 | 0.5.14 | 96 000 | 96 000 | 96 000 | 96 000 |
+
+En el ensayo del servicio se contaron muestras PCM por encima del umbral en el monitor del destino, con 96 000 esperadas. Debian registró 512 menos después de la pausa. La prueba pasó el margen de tolerancia, pero no acredita una reproducción sin cortes. Se amplió packaging/smoke-linux.sh para repetir los cuatro casos en servidores privados.
+
+En las tres sesiones de Plasma se actualizó el paquete nativo a dev6 y se comprobó con clics maximizar, restaurar, minimizar y cerrar. El icono de la bandeja permitió volver a abrir la ventana. Con la ventana cerrada se verificaron el paso de señal con ganancia de +6 dB y los enlaces de ida y vuelta hacia los audífonos virtuales, conservando el mismo identificador de entrada. AppImage con extracción y tar.gz enumeraron el destino y abrieron Ajustes por Wayland. Se verificó la eliminación de ejecutable, lanzador y unidad de usuario al desinstalar. No se probó el montaje con FUSE.
+
+Los paquetes sin firma conservan el límite de glibc 2.35. El parche de softbuffer forma parte del código de esta revisión. Consultar [las instrucciones de compilación](../packaging/README.md) para reproducir el enlace y las pruebas automáticas de paquetes.

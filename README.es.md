@@ -56,4 +56,4 @@ La barra superior incluye cerrar, minimizar y maximizar/restaurar a la izquierda
 
 ## Instaladores locales y rendimiento
 
-Los paquetes de desarrollo para Linux x86-64 se generan en `target/dist`. [Guía de empaquetado](packaging/README.md) · [Resultados de CPU, RAM y latencia](docs/status.md). Los paquetes de compatibilidad requieren glibc 2.35 o posterior y PipeWire.
+Los paquetes de desarrollo para Linux x86-64 se generan en `target/dist`. [Guía de empaquetado](packaging/README.md) · [Pruebas de Wayland, audio y rendimiento](docs/status.md). Los paquetes de compatibilidad requieren glibc 2.35 o posterior y PipeWire.
