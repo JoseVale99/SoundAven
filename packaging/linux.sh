@@ -3,16 +3,22 @@
 set -euo pipefail
 test "$(uname -m)" = x86_64
 version=0.1.0
-release=0.dev1
+release=0.dev2
 out=$PWD/target/dist
 work=$(mktemp -d "$PWD/target/package.XXXXXX")
 root=$work/tree
-name=timbryx-$version-dev1-x86_64
+name=timbryx-$version-dev2-x86_64
 mkdir -p "$out"
 bin=target/release/timbryx
 test -x "$bin"
 install -Dm755 "$bin" "$root/usr/bin/timbryx"
 strip "$root/usr/bin/timbryx"
+glibc=$(objdump -T "$root/usr/bin/timbryx" |grep -oE 'GLIBC_[0-9.]+'|sort -Vu|tail -1|cut -d_ -f2)
+if [[ -z "$glibc" || $(printf '%s\n' "$glibc" 2.35 | sort -V | tail -1) != 2.35 ]]; then
+    echo "Unsupported glibc requirement ($glibc). Run bash packaging/compat.sh first." >&2
+    exit 1
+fi
+echo "Maximum required GLIBC symbol version: $glibc"
 install -Dm644 assets/timbryx.svg "$root/usr/share/icons/hicolor/scalable/apps/timbryx.svg"
 install -Dm644 packaging/timbryx.desktop "$root/usr/share/applications/timbryx.desktop"
 install -Dm644 packaging/*.metainfo.xml "$root/usr/share/metainfo/io.timbryx.Timbryx.metainfo.xml"
@@ -36,7 +42,7 @@ Version: $version
 Release: $release
 Summary: Stereo equalizer for PipeWire
 License: LicenseRef-Pending
-Requires: pipewire-utils, wireplumber, libxkbcommon, fontconfig, wayland-libs, libX11, libxcb
+Requires: pipewire-utils, wireplumber, libxkbcommon, fontconfig, libwayland-client, libX11, libxcb, libxkbcommon-x11, libXcursor, libXi, libXrandr
 %description
 Local development build of the Timbryx desktop equalizer.
 %install
@@ -54,19 +60,18 @@ rpmbuild --define "_tmppath $work" --define "_topdir $work/rpm" -bb "$work/timbr
 cp "$work"/rpm/RPMS/x86_64/*.rpm "$out/"
 cp -a "$root" "$work/deb"
 mkdir "$work/deb/DEBIAN"
-glibc=$(objdump -T "$root/usr/bin/timbryx" |grep -oE 'GLIBC_[0-9.]+'|sort -Vu|tail -1|cut -d_ -f2)
 cat > "$work/deb/DEBIAN/control" <<CONTROL
 Package: timbryx
-Version: $version~dev1
+Version: $version~dev2
 Section: sound
 Priority: optional
 Architecture: amd64
 Maintainer: Timbryx local build <local@localhost.invalid>
-Depends: libc6 (>= $glibc), libgcc-s1, libpipewire-0.3-0 | libpipewire-0.3-0t64, pipewire-bin, wireplumber, libxkbcommon0, libfontconfig1, libwayland-client0, libx11-6, libxcb1
+Depends: libc6 (>= $glibc), libgcc-s1, libpipewire-0.3-0 | libpipewire-0.3-0t64, pipewire-bin, wireplumber, libxkbcommon0, libfontconfig1, libwayland-client0, libx11-6, libxcb1, libxkbcommon-x11-0, libxcursor1, libxi6, libxrandr2
 Description: Stereo equalizer for PipeWire
  Local development build with an Iced mixer and optional user service.
 CONTROL
-dpkg-deb --root-owner-group -Zxz --build "$work/deb" "$out/timbryx_${version}~dev1_amd64.deb"
+dpkg-deb --root-owner-group -Zxz --build "$work/deb" "$out/timbryx_${version}~dev2_amd64.deb"
 runtime=target/tools/runtime-x86_64
 bash packaging/fetch-runtime.sh
 cp -a "$root" "$work/AppDir"
