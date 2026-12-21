@@ -7,18 +7,25 @@ use iced::{
     },
 };
 pub struct Curve(pub Settings);
+#[derive(Default)]
+pub struct CurveState {
+    drag: Option<usize>,
+    geometry: canvas::Cache,
+    key: std::cell::Cell<Option<(timbryx_dsp::Gains, iced::theme::Palette)>>,
+}
 fn gain(y: f32, h: f32) -> i16 {
     (((h / 2. - y) * 24. / (h - 60.)).round() as i16).clamp(-12, 12)
 }
 impl canvas::Program<Msg> for Curve {
-    type State = Option<usize>;
+    type State = CurveState;
     fn update(
         &self,
-        drag: &mut Self::State,
+        state: &mut Self::State,
         event: &Event,
         b: Rectangle,
         c: mouse::Cursor,
     ) -> Option<Action<Msg>> {
+        let drag = &mut state.drag;
         use mouse::{Button, Event::*};
         let Event::Mouse(e) = event else { return None };
         match e {
@@ -68,71 +75,75 @@ impl canvas::Program<Msg> for Curve {
     }
     fn draw(
         &self,
-        _: &Self::State,
+        state: &Self::State,
         r: &Renderer,
         t: &Theme,
         b: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut f = Frame::new(r, b.size());
         let p = t.palette();
-        let h = b.height;
-        let n = self.0.gain.len();
-        let point = |i: usize| {
-            Point::new(
-                (i as f32 + 0.5) * b.width / n as f32,
-                h / 2. - self.0.gain[i] as f32 * (h - 60.) / 24.,
-            )
-        };
-        let line = |a, b| Path::line(a, b);
-        let grid = Stroke::default().with_color(p.text.scale_alpha(0.13));
-        f.stroke(
-            &line(Point::new(0., h / 2.), Point::new(b.width, h / 2.)),
-            grid,
-        );
-        for (i, hz) in self.0.gain.hz().iter().enumerate() {
-            let a = point(i);
-            f.stroke(&line(Point::new(a.x, 25.), Point::new(a.x, h - 26.)), grid);
-            if i > 0 {
-                for (w, alpha) in [(9., 0.07), (2., 0.92)] {
-                    f.stroke(
-                        &line(point(i - 1), a),
-                        Stroke::default()
-                            .with_width(w)
-                            .with_color(p.primary.scale_alpha(alpha)),
-                    )
+        let key = Some((self.0.gain, p));
+        if state.key.replace(key) != key {
+            state.geometry.clear();
+        }
+        vec![state.geometry.draw(r, b.size(), |f| {
+            let h = b.height;
+            let n = self.0.gain.len();
+            let point = |i: usize| {
+                Point::new(
+                    (i as f32 + 0.5) * b.width / n as f32,
+                    h / 2. - self.0.gain[i] as f32 * (h - 60.) / 24.,
+                )
+            };
+            let line = |a, b| Path::line(a, b);
+            let grid = Stroke::default().with_color(p.text.scale_alpha(0.13));
+            f.stroke(
+                &line(Point::new(0., h / 2.), Point::new(b.width, h / 2.)),
+                grid,
+            );
+            for (i, hz) in self.0.gain.hz().iter().enumerate() {
+                let a = point(i);
+                f.stroke(&line(Point::new(a.x, 25.), Point::new(a.x, h - 26.)), grid);
+                if i > 0 {
+                    for (w, alpha) in [(9., 0.07), (2., 0.92)] {
+                        f.stroke(
+                            &line(point(i - 1), a),
+                            Stroke::default()
+                                .with_width(w)
+                                .with_color(p.primary.scale_alpha(alpha)),
+                        )
+                    }
+                }
+                let label = if *hz >= 1000 {
+                    format!("{}k", *hz as f32 / 1000.)
+                } else {
+                    hz.to_string()
+                };
+                for (content, y) in [
+                    (label, h - if n == 31 && i % 2 == 1 { 7. } else { 20. }),
+                    (format!("{:+}", self.0.gain[i]), a.y - 16.),
+                ] {
+                    f.fill_text(canvas::Text {
+                        content,
+                        position: Point::new(a.x, y),
+                        color: p.text,
+                        size: if n == 31 { 10.into() } else { 12.into() },
+                        align_x: iced::alignment::Horizontal::Center.into(),
+                        align_y: iced::alignment::Vertical::Center,
+                        ..Default::default()
+                    });
                 }
             }
-            let label = if *hz >= 1000 {
-                format!("{}k", *hz as f32 / 1000.)
-            } else {
-                hz.to_string()
-            };
-            for (content, y) in [
-                (label, h - if n == 31 && i % 2 == 1 { 7. } else { 20. }),
-                (format!("{:+}", self.0.gain[i]), a.y - 16.),
-            ] {
-                f.fill_text(canvas::Text {
-                    content,
-                    position: Point::new(a.x, y),
-                    color: p.text,
-                    size: if n == 31 { 10.into() } else { 12.into() },
-                    align_x: iced::alignment::Horizontal::Center.into(),
-                    align_y: iced::alignment::Vertical::Center,
-                    ..Default::default()
-                });
+            for i in 0..n {
+                for (rad, color) in [
+                    (11., p.primary.scale_alpha(0.12)),
+                    (6., p.primary),
+                    (3., p.background),
+                ] {
+                    f.fill(&Path::circle(point(i), rad), color)
+                }
             }
-        }
-        for i in 0..n {
-            for (rad, color) in [
-                (11., p.primary.scale_alpha(0.12)),
-                (6., p.primary),
-                (3., p.background),
-            ] {
-                f.fill(&Path::circle(point(i), rad), color)
-            }
-        }
-        vec![f.into_geometry()]
+        })]
     }
 }
 #[test]
