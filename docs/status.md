@@ -14,13 +14,13 @@ El DSP procesa estéreo float32 a 48 kHz. Fundido de 480 muestras entre bancos, 
 Iced con tiny-skia, paleta personalizada y configuración JSON separada del perfil de audio. El servicio relee el perfil y conserva el último perfil válido ante errores de formato. La interfaz local usa un canal acotado de una configuración y reenvía el último ajuste pendiente. Falta IPC bidireccional.
 
 ## Evidencia en Fedora
-- cargo fmt --all --check, cargo clippy --workspace --all-targets --locked -- -D warnings y cargo test --workspace --locked. Doce pruebas, incluidas automatización, FFT, RMS y persistencia en directorio temporal.
+- cargo fmt --all --check, cargo clippy --workspace --all-targets --locked -- -D warnings y cargo test --workspace --locked. Catorce pruebas, incluidas automatización, FFT, RMS y persistencia en directorio temporal.
 - cargo build --bins --examples y timeout 14 bash docs/probe.sh. El banco de pruebas requiere D-Bus, PipeWire, WirePlumber, pipewire-pulse, pactl, parec, pacat y Python. Seno virtual de 1 kHz a 0,1 con +6 dB. Pico 0,19952743 y energía por muestra referida a la duración del tono 0,01989864. Se comprobó el rechazo de una segunda instancia y la desaparición del nodo al terminar el servicio.
 - cargo run --release -p timbryx-dsp --example bench. Una ejecución de 60 s de señal constante en 304,34 ms. Excluye GUI y E/S.
 - Capturas X11 con preferencias temporales. Apariencia abierta mediante --settings. Falta validación interactiva completa.
 
 ## Pendientes antes de distribuir
-1. Medir pérdidas y latencia sostenida, probar desconexión y recuperación del servidor, automatizar enrutamiento y verificar hardware real. No hay garantía de tiempo real ni true peak.
+1. Medir pérdidas y latencia sostenida, probar desconexiones físicas y cambios de puerto, automatizar enrutamiento y verificar hardware real. No hay garantía de tiempo real ni true peak.
 2. Ampliar modos de EQ y filtros, perfiles, AutoEq, convolución, LUFS, normalización y pruebas perceptuales.
 3. Completar Windows, IPC del servicio independiente, accesibilidad y traducciones. Validar instalación de la unidad systemd y paquetes en ambas plataformas.
 4. Auditar seguridad, licencias y dependencias. Falta confirmación de identidad, licencia y visibilidad antes del remoto. Mantener 0.1.0-dev local.
@@ -39,4 +39,12 @@ Se ejecutó docs/wayland-tray-test.sh con labwc en un entorno anidado. Timbryx s
 
 KDE registró el icono en su bandeja real. Se activaron las acciones por D-Bus y se comprobó el cambio de estado de Bypass. Con la ventana cerrada, una señal de 1 kHz a 0,1 pasó por el filtro de +6 dB y alcanzó 0,19952743 en la salida virtual. Mostrar recreó la ventana y Salir terminó el proceso y retiró el nodo. La prueba X11 sin bandeja también verificó el cierre completo.
 
-Quedan pendientes una prueba interactiva del menú con ratón en Plasma, validación del compositor KWin del escritorio principal y pruebas de desconexión prolongada. La prueba de Wayland utiliza labwc, no KWin.
+Quedan pendientes una prueba interactiva del menú con ratón en Plasma, pruebas de desconexión prolongada. La prueba de Wayland utiliza labwc, no KWin.
+
+## KWin y recuperación de dispositivos
+
+La prueba sobre el escritorio Plasma utilizó una ventana Wayland de Timbryx con scripts temporales de KWin limitados al PID y al título de esa ventana. Se solicitaron maximización, restauración, minimización y cierre desde el compositor. La prueba con clics de la barra corresponde a labwc. Se comprobó la destrucción de la superficie, el cambio de salida con la interfaz cerrada, la reapertura desde la bandeja y la desaparición del nodo al salir.
+
+El registro nativo de PipeWire alimenta la selección de salida en el motor de la aplicación y del servicio. La entrada se mantiene al reemplazar el flujo de reproducción. En ausencia de salida se descarta el audio entrante. Ante la caída del servidor se conserva el motor y se reintenta con esperas de hasta tres segundos.
+
+En el servidor aislado se midieron dos ciclos completos de conexión y desconexión, pérdida y retorno del nodo original y reinicio del servidor. El pico de salida fue 0,199527 para un seno de 1 kHz a 0,1 con +6 dB. Estas pruebas no miden la duración de las interrupciones. Quedan por validar audífonos físicos, perfiles Bluetooth con cambios de nombre y conectores analógicos compartidos.

@@ -20,6 +20,12 @@ cargo run --locked
 2. Select **Timbryx** in your system sound settings. Apps pinned to specific devices may need manual routing. Keep the Timbryx playback stream on the physical output to prevent feedback.
 3. Play audio and watch the spectrum and meters. Switch back to the physical output before stopping the engine.
 
+## Headphone switching
+
+While the engine runs, a newly connected sink identified as headphones takes priority. Disconnecting it can return sound to the originally selected speakers. Select headphones before starting if you want Timbryx to wait for them instead. The virtual input survives output changes. After a PipeWire restart the engine retries automatically, but applications may need routing back to Timbryx.
+
+Detection relies on node names, descriptions and form factors. Some models need manual selection. WirePlumber handles analog jack changes within a single node.
+
 ## Shape and save a sound
 
 | Mode | Frequency range | Use |
@@ -68,5 +74,7 @@ timeout 20 bash docs/probe.sh
 The window test needs Xvfb, Openbox, xauth, mcookie, xdotool, xprop and a free display :168. The audio test starts temporary servers and uses D-Bus, PipeWire, WirePlumber, pipewire-pulse, pactl, parec, pacat and Python 3.
 
 To test the tray with a live desktop StatusNotifierWatcher, run `timeout 40 bash docs/wayland-tray-test.sh`. It requires labwc, Xvfb, xauth, mcookie, xdotool, busctl, gdbus, the audio test dependencies and display :174 free. The test briefly registers a real tray icon. The application connects to a private Wayland socket with DISPLAY unset. Xvfb hosts the nested compositor and receives automated pointer input. Audio goes to a virtual monitor.
+
+Run `timeout 55 bash docs/hotplug-test.sh` to test virtual headphone changes and a private PipeWire restart. From an active Plasma Wayland session, `timeout 45 bash docs/kwin-test.sh` opens a real test window, uses temporary KWin scripts scoped to its PID, and checks audio through isolated virtual sinks with the window closed. Both scripts run from the repository root after building.
 
 Development build. Native Linux stereo processing runs at 48 kHz. Windows integration, hardware qualification, sustained latency measurements and distribution are pending. License pending owner confirmation.

@@ -9,6 +9,14 @@ Necesitas Rust estable, Cargo, PipeWire, WirePlumber y pw-dump. Compila con pkg-
 
 Ejecuta `cargo run --locked`. Baja el volumen, elige una salida física y pulsa el botón circular de encendido. Selecciona Timbryx como salida del sistema. Las aplicaciones con salida fija pueden requerir selección manual. Evita redirigir la reproducción de Timbryx a sí misma. Vuelve a la salida física antes de detenerlo.
 
+## Conectar y desconectar audífonos
+
+Con el motor encendido, Timbryx escucha los eventos de PipeWire aunque cierres la ventana. Si conectas una salida que se identifica como audífonos, la usa temporalmente. **Al desconectarla el sonido puede volver a los altavoces** si eran la salida elegida al iniciar. Si esa salida tampoco está disponible, Timbryx conserva el dispositivo virtual y espera a que vuelva una salida válida.
+
+Si quieres escuchar solo por audífonos, selecciónalos antes de iniciar el motor. Cuando se desconecten, Timbryx esperará a que reaparezca su nombre de nodo o se conecten otros audífonos reconocidos. Con el motor detenido, el selector de la ventana se actualiza cada tres segundos.
+
+La detección usa nombre, descripción y tipo publicados por PipeWire. Algunos dispositivos Bluetooth o USB solo anuncian un modelo y pueden requerir selección manual. Si el conector analógico comparte nodo con los altavoces, WirePlumber gestiona el cambio de puerto. Tras reiniciar PipeWire puede ser necesario volver a seleccionar Timbryx como salida del sistema.
+
 ## Personalización
 
 Configuración abre veinte temas y permite editar fondo, texto y acento en #RRGGBB. Guarda los cambios o cancela la vista previa. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --locked -- --settings`.
