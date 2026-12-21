@@ -1,15 +1,22 @@
 #include <pthread.h>
+#include <stdio.h>
+#include <stdatomic.h>
+#include <spa/node/io.h>
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
 
-// Both streams dispatch on the same control loop, never a separate RT thread.
+// One producer (capture) and one consumer (control loop). On PipeWire <0.3.50
+// capture runs on the data thread. Publish complete frames before advancing
+// write_pos and release slots only after playback has copied their contents.
+_Static_assert(ATOMIC_INT_LOCK_FREE == 2, "Audio indices must be lock-free");
 #define CAP 8192
 struct bridge {
     struct pw_stream *in, *out;
     float fifo[CAP][2];
-    unsigned head, count;
+    atomic_uint read_pos, write_pos;
     int error;
-    bool changed, failed, initial;
+    bool changed, failed, initial, has_requested;
+    const struct spa_io_position *position;
     int sync_seq;
     void (*device)(void *,uint32_t,const char *,const char *,const char *,int);
     void *user;
@@ -55,30 +62,53 @@ static void capture(void *p) {
     struct pw_buffer *buf;
     while ((buf=pw_stream_dequeue_buffer(b->in))) {
         struct spa_data *d=buf->buffer->datas;
-        if (b->out && d->data && d->chunk->offset <= d->maxsize) {
+        if (d->data && d->chunk->offset <= d->maxsize) {
             unsigned n=SPA_MIN(d->chunk->size,d->maxsize-d->chunk->offset)/8;
             const char *src=(char*)d->data+d->chunk->offset;
-            for (unsigned i=0;i<n;i++) {
-                if (b->count==CAP) { b->head=(b->head+1)%CAP; b->count--; }
-                memcpy(b->fifo[(b->head+b->count++)%CAP],src+i*8,8);
-            }
+            unsigned w=atomic_load_explicit(&b->write_pos,memory_order_relaxed);
+            unsigned r=atomic_load_explicit(&b->read_pos,memory_order_acquire);
+            // Never overwrite a slot the consumer might still be reading.
+            n=SPA_MIN(n,CAP-(w-r));
+            for (unsigned i=0;i<n;i++)
+                memcpy(b->fifo[(w+i)%CAP],src+i*8,8);
+            atomic_store_explicit(&b->write_pos,w+n,memory_order_release);
         }
         pw_stream_queue_buffer(b->in,buf);
     }
+}
+static void discard_fifo(struct bridge *b) {
+    unsigned w=atomic_load_explicit(&b->write_pos,memory_order_acquire);
+    atomic_store_explicit(&b->read_pos,w,memory_order_release);
+}
+// Ubuntu 22.04 ships 0.3.48. Its pw_buffer ends before requested.
+static bool supports_requested(void) {
+    unsigned major, minor, patch;
+    return sscanf(pw_get_library_version(),"%u.%u.%u",&major,&minor,&patch)==3 &&
+        (major>0 || minor>3 || (minor==3 && patch>=50));
+}
+static void output_io(void *p,uint32_t id,void *area,uint32_t size) {
+    struct bridge *b=p;
+    if (id==SPA_IO_Position)
+        b->position=size>=sizeof(struct spa_io_clock) ? area : NULL;
 }
 static void playback(void *p) {
     struct bridge *b=p;
     struct pw_buffer *buf=pw_stream_dequeue_buffer(b->out);
     if (!buf) return;
     struct spa_data *d=buf->buffer->datas;
-    unsigned n=SPA_MIN(d->maxsize/8,buf->requested ? buf->requested : 1024);
+    uint64_t frames=0;
+#if PW_CHECK_VERSION(0,3,50)
+    if (b->has_requested) frames=buf->requested;
+#endif
+    if (!frames && b->position) frames=b->position->clock.duration;
+    unsigned n=SPA_MIN(d->maxsize/8,frames ? frames : 256);
     if (!d->data) n=0;
-    unsigned take=SPA_MIN(n,b->count);
-    for (unsigned i=0;i<take;i++) {
-        memcpy((char*)d->data+i*8,b->fifo[b->head],8);
-        b->head=(b->head+1)%CAP;
-    }
-    b->count-=take;
+    unsigned r=atomic_load_explicit(&b->read_pos,memory_order_relaxed);
+    unsigned w=atomic_load_explicit(&b->write_pos,memory_order_acquire);
+    unsigned take=SPA_MIN(n,w-r);
+    for (unsigned i=0;i<take;i++)
+        memcpy((char*)d->data+i*8,b->fifo[(r+i)%CAP],8);
+    atomic_store_explicit(&b->read_pos,r+take,memory_order_release);
     if (n>take) memset((char*)d->data+take*8,0,(n-take)*8);
     if (n) b->process(b->user,d->data,n);
     d->chunk->offset=0; d->chunk->stride=8; d->chunk->size=n*8;
@@ -86,7 +116,7 @@ static void playback(void *p) {
     pw_stream_queue_buffer(b->out,buf);
 }
 static const struct pw_stream_events input={PW_VERSION_STREAM_EVENTS,.state_changed=state,.process=capture};
-static const struct pw_stream_events output={PW_VERSION_STREAM_EVENTS,.state_changed=out_state,.process=playback};
+static const struct pw_stream_events output={PW_VERSION_STREAM_EVENTS,.state_changed=out_state,.io_changed=output_io,.process=playback};
 static void init_pw(void) { pw_init(NULL,NULL); }
 int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_user)(void*),
                 void (*device)(void*,uint32_t,const char*,const char*,const char*,int),
@@ -95,11 +125,12 @@ int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_use
     pthread_once(&init,init_pw);
     struct pw_loop *loop=pw_loop_new(NULL);
     if (!loop) return -ENOMEM;
-    struct bridge b={.user=user,.process=process,.device=device,.initial=true};
+    struct bridge b={.has_requested=supports_requested(),.user=user,.process=process,.device=device,.initial=true};
     pw_loop_enter(loop);
     b.in=pw_stream_new_simple(loop,"Timbryx",pw_properties_new(
         PW_KEY_NODE_NAME,"timbryx",PW_KEY_NODE_DESCRIPTION,"Timbryx",
         PW_KEY_MEDIA_CLASS,"Audio/Sink",PW_KEY_NODE_VIRTUAL,"true",
+        "node.group","timbryx.bridge","node.want-driver","true",
         PW_KEY_NODE_RATE,"1/48000",SPA_KEY_AUDIO_POSITION,"[ FL FR ]",NULL),&input,&b);
     uint8_t mem[1024];
     struct spa_pod_builder builder=SPA_POD_BUILDER_INIT(mem,sizeof mem);
@@ -109,7 +140,9 @@ int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_use
     struct pw_registry *registry=NULL;
     struct spa_hook reg_hook={0},core_hook={0};
     if (!b.in) b.error=-ENOMEM;
-    if (!b.error) b.error=pw_stream_connect(b.in,PW_DIRECTION_INPUT,PW_ID_ANY,PW_STREAM_FLAG_MAP_BUFFERS,&fmt,1);
+    enum pw_stream_flags flags=PW_STREAM_FLAG_MAP_BUFFERS;
+    if (!b.has_requested) flags|=PW_STREAM_FLAG_RT_PROCESS;
+    if (!b.error) b.error=pw_stream_connect(b.in,PW_DIRECTION_INPUT,PW_ID_ANY,flags,&fmt,1);
     if (!b.error) {
         struct pw_core *core=pw_stream_get_core(b.in);
         registry=pw_core_get_registry(core,PW_VERSION_REGISTRY,0);
@@ -129,7 +162,7 @@ int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_use
         if (b.error || b.initial) continue;
         if (b.failed) {
             if (b.out) pw_stream_destroy(b.out);
-            b.out=NULL; b.count=b.head=0;
+            b.out=NULL; b.position=NULL; discard_fifo(&b);
             b.failed=false; retry=50;
         }
         if (!b.changed && !(retry && --retry==0)) continue;
@@ -138,14 +171,15 @@ int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_use
         if (b.out && current && next && !strcmp(current,next)) continue;
         // Keep the virtual sink and its incoming links alive across output changes.
         if (b.out) pw_stream_destroy(b.out);
-        b.out=NULL; b.failed=false; b.count=b.head=0;
+        b.out=NULL; b.position=NULL; b.failed=false; discard_fifo(&b);
         free(current); current=NULL;
         if (!next) continue;
         current=strdup(next);
         if (!current) {b.error=-ENOMEM;break;}
         b.out=pw_stream_new_simple(loop,"Timbryx Output",pw_properties_new(
-            PW_KEY_NODE_NAME,"timbryx.output",PW_KEY_TARGET_OBJECT,next,
+            PW_KEY_NODE_NAME,"timbryx.output","target.object",next,
             PW_KEY_NODE_DONT_RECONNECT,"true","node.dont-fallback","true",
+            "node.group","timbryx.bridge",
             PW_KEY_NODE_LATENCY,"256/48000",NULL),&output,&b);
         if (!b.out) {b.error=-ENOMEM;break;}
         if (pw_stream_connect(b.out,PW_DIRECTION_OUTPUT,PW_ID_ANY,

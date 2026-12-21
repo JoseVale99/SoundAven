@@ -6,6 +6,7 @@ fn main() {
             .probe("libpipewire-0.3")
             .expect("Install pipewire-devel or libpipewire-0.3-dev");
         cc::Build::new()
+            .std("gnu11")
             .includes(pw.include_paths)
             .file("src/pw.c")
             .compile("timbryx_pw");
