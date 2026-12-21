@@ -3,6 +3,8 @@ set -euo pipefail
 unset WAYLAND_DISPLAY
 export DISPLAY=:168
 export XDG_CONFIG_HOME=$(mktemp -d)
+# Exercise close-to-exit without a StatusNotifierWatcher.
+export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_CONFIG_HOME/no-bus
 export XAUTHORITY=$XDG_CONFIG_HOME/auth
 touch "$XAUTHORITY"
 xauth add "$DISPLAY" . "$(mcookie)"
