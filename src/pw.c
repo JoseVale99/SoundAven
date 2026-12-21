@@ -5,7 +5,7 @@
 #include <pipewire/pipewire.h>
 #include <spa/param/audio/format-utils.h>
 
-// One producer (capture) and one consumer (control loop). On PipeWire <0.3.50
+// One producer (capture) and one consumer (control loop). On all versions
 // capture runs on the data thread. Publish complete frames before advancing
 // write_pos and release slots only after playback has copied their contents.
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "Audio indices must be lock-free");
@@ -140,8 +140,9 @@ int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_use
     struct pw_registry *registry=NULL;
     struct spa_hook reg_hook={0},core_hook={0};
     if (!b.in) b.error=-ENOMEM;
-    enum pw_stream_flags flags=PW_STREAM_FLAG_MAP_BUFFERS;
-    if (!b.has_requested) flags|=PW_STREAM_FLAG_RT_PROCESS;
+    // Deferred capture can stop after idle on 0.3.48 and 0.3.65. Only copy
+    // the input frames on the data thread. DSP stays on the control loop.
+    enum pw_stream_flags flags=PW_STREAM_FLAG_MAP_BUFFERS|PW_STREAM_FLAG_RT_PROCESS;
     if (!b.error) b.error=pw_stream_connect(b.in,PW_DIRECTION_INPUT,PW_ID_ANY,flags,&fmt,1);
     if (!b.error) {
         struct pw_core *core=pw_stream_get_core(b.in);
@@ -178,6 +179,8 @@ int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_use
         if (!current) {b.error=-ENOMEM;break;}
         b.out=pw_stream_new_simple(loop,"Timbryx Output",pw_properties_new(
             PW_KEY_NODE_NAME,"timbryx.output","target.object",next,
+            // WirePlumber 0.4.8 only reads the legacy property.
+            "node.target",next,
             PW_KEY_NODE_DONT_RECONNECT,"true","node.dont-fallback","true",
             "node.group","timbryx.bridge",
             PW_KEY_NODE_LATENCY,"256/48000",NULL),&output,&b);
