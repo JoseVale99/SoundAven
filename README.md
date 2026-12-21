@@ -36,7 +36,15 @@ Drag a point up or down within ±12 dB. Right-click to zero it. Switching modes 
 
 Profiles, session and appearance live in presets-v1.json, profile-v1.json and appearance-v1.json under `$XDG_CONFIG_HOME/timbryx` or `~/.config/timbryx`. Existing ten-band arrays remain compatible.
 
-## Background operation
+## System tray
+
+With a StatusNotifierItem host such as KDE Plasma, **×** closes the mixer window while the audio engine keeps running. Click the tray icon or choose **Show Timbryx** to reopen it. The menu also starts or stops audio, toggles **Bypass** and offers **Quit** to stop the engine and exit. Restore the physical output before stopping or quitting. Save the session to preserve edits across process restarts.
+
+Hover over **×** to check the current behavior. Without a tray, closing the window exits. If the tray host goes offline while the mixer is hidden, Timbryx requests a new window.
+
+## Optional standalone service
+
+You can already close the mixer and keep processing using the tray. Use the following mode for a separate headless process.
 
 ```sh
 cargo run --locked -- --devices
@@ -58,5 +66,7 @@ timeout 20 bash docs/probe.sh
 ```
 
 The window test needs Xvfb, Openbox, xauth, mcookie, xdotool, xprop and a free display :168. The audio test starts temporary servers and uses D-Bus, PipeWire, WirePlumber, pipewire-pulse, pactl, parec, pacat and Python 3.
+
+To test the tray with a live desktop StatusNotifierWatcher, run `timeout 40 bash docs/wayland-tray-test.sh`. It requires labwc, Xvfb, xauth, mcookie, xdotool, busctl, gdbus, the audio test dependencies and display :174 free. The test briefly registers a real tray icon. The application connects to a private Wayland socket with DISPLAY unset. Xvfb hosts the nested compositor and receives automated pointer input. Audio goes to a virtual monitor.
 
 Development build. Native Linux stereo processing runs at 48 kHz. Windows integration, hardware qualification, sustained latency measurements and distribution are pending. License pending owner confirmation.

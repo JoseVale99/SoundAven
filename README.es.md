@@ -15,7 +15,20 @@ Configuración abre veinte temas y permite editar fondo, texto y acento en #RRGG
 
 Haz clic derecho en una banda o pulsa el porcentaje de un efecto para llevarlo a cero. La casilla de efecto recupera su última intensidad durante la sesión. Guardar sesión sobrescribe el perfil local en $XDG_CONFIG_HOME/timbryx/profile-v1.json (por defecto ~/.config/timbryx). Restaurar lo recupera. El inicio también lo carga.
 
-## Segundo plano
+## Cerrar la ventana y seguir escuchando
+
+Con una bandeja compatible con StatusNotifierItem, pulsa **×** para ocultar la ventana. El motor mantiene la salida y los ajustes en memoria. No necesitas iniciar el servicio por separado. Guarda tu sesión si quieres recuperar los ajustes después de salir del proceso.
+
+| Acción en la bandeja | Resultado |
+| --- | --- |
+| Clic en el icono o **Mostrar Timbryx** | Vuelve al ecualizador |
+| **Iniciar audio** o **Detener audio** | Controla el motor integrado |
+| **Bypass** | Activa o desactiva el procesamiento sin quitar el dispositivo virtual |
+| **Salir** | Detiene el motor y termina Timbryx |
+
+Antes de detener el motor o salir, vuelve a seleccionar la salida física del sistema. Al pasar el puntero por **×** verás si la ventana se ocultará o si la aplicación se cerrará. Si el escritorio no ofrece bandeja, **×** termina Timbryx. Si el anfitrión de la bandeja desaparece con la ventana cerrada, Timbryx intenta volver a mostrarla.
+
+## Servicio independiente sin interfaz
 
 `cargo run --locked -- --devices` muestra los nodos de salida. `cargo run --locked -- --service NODO` procesa sin ventana. Omite NODO para usar la primera salida de la lista. Usa Ctrl+C para terminarlo. La plantilla packaging/timbryx.service espera el binario en ~/.local/bin y no se instala automáticamente.
 

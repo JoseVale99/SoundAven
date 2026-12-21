@@ -14,7 +14,7 @@ El DSP procesa estéreo float32 a 48 kHz. Fundido de 480 muestras entre bancos, 
 Iced con tiny-skia, paleta personalizada y configuración JSON separada del perfil de audio. El servicio relee el perfil y conserva el último perfil válido ante errores de formato. La interfaz local usa un canal acotado de una configuración y reenvía el último ajuste pendiente. Falta IPC bidireccional.
 
 ## Evidencia en Fedora
-- cargo fmt --all --check, cargo clippy --workspace --all-targets --locked -- -D warnings y cargo test --workspace --locked. Diez pruebas, incluidas automatización, FFT, RMS y persistencia en directorio temporal.
+- cargo fmt --all --check, cargo clippy --workspace --all-targets --locked -- -D warnings y cargo test --workspace --locked. Doce pruebas, incluidas automatización, FFT, RMS y persistencia en directorio temporal.
 - cargo build --bins --examples y timeout 14 bash docs/probe.sh. El banco de pruebas requiere D-Bus, PipeWire, WirePlumber, pipewire-pulse, pactl, parec, pacat y Python. Seno virtual de 1 kHz a 0,1 con +6 dB. Pico 0,19952743 y energía por muestra referida a la duración del tono 0,01989864. Se comprobó el rechazo de una segunda instancia y la desaparición del nodo al terminar el servicio.
 - cargo run --release -p timbryx-dsp --example bench. Una ejecución de 60 s de señal constante en 304,34 ms. Excluye GUI y E/S.
 - Capturas X11 con preferencias temporales. Apariencia abierta mediante --settings. Falta validación interactiva completa.
@@ -22,10 +22,21 @@ Iced con tiny-skia, paleta personalizada y configuración JSON separada del perf
 ## Pendientes antes de distribuir
 1. Medir pérdidas y latencia sostenida, probar desconexión y recuperación del servidor, automatizar enrutamiento y verificar hardware real. No hay garantía de tiempo real ni true peak.
 2. Ampliar modos de EQ y filtros, perfiles, AutoEq, convolución, LUFS, normalización y pruebas perceptuales.
-3. Completar Windows, IPC, bandeja, accesibilidad y traducciones. Validar instalación de la unidad systemd y paquetes en ambas plataformas.
+3. Completar Windows, IPC del servicio independiente, accesibilidad y traducciones. Validar instalación de la unidad systemd y paquetes en ambas plataformas.
 4. Auditar seguridad, licencias y dependencias. Falta confirmación de identidad, licencia y visibilidad antes del remoto. Mantener 0.1.0-dev local.
 
 ## Actualización del ecualizador y ventanas
 Se verificaron 12 pruebas de Rust, incluida la respuesta de la última banda al alternar 10, 31, 15 y 10 filtros y la lectura desde disco de los tres formatos. Los filtros gráficos usan Q de 1,41, 2,14 y 4,32 respectivamente. El modo se deduce de la longitud del arreglo gain.
 
-En Xvfb con Openbox, clics en la barra maximizaron de 1050 × 765 a 1440 × 960, restauraron el tamaño inicial, minimizaron y cerraron el proceso con éxito. En la sesión aislada también se probó el selector 31 → 15 → 10 y se capturó la pantalla con ruido de prueba dirigido a una salida virtual. Falta comprobar los controles directamente en Wayland.
+En Xvfb con Openbox, clics en la barra maximizaron de 1050 × 765 a 1440 × 960, restauraron el tamaño inicial, minimizaron y cerraron el proceso con éxito. En la sesión aislada también se probó el selector 31 → 15 → 10 y se capturó la pantalla con ruido de prueba dirigido a una salida virtual.
+
+
+## Ventanas Wayland y bandeja
+
+La aplicación usa iced::daemon. Las ventanas se pueden destruir y recrear sin interrumpir el hilo de PipeWire. La bandeja usa ksni y StatusNotifierItem por D-Bus. Al ocultar el mezclador se omite la FFT y se reduce la frecuencia de comprobación del motor. La interfaz conserva el perfil y los ajustes pendientes en memoria.
+
+Se ejecutó docs/wayland-tray-test.sh con labwc en un entorno anidado. Timbryx se inició sin DISPLAY y el registro del protocolo mostró set_maximized, unset_maximized, set_minimized y la destrucción y recreación de las superficies. Se corrigió la restauración desde la bandeja tras minimizar, recreando la superficie cuando Wayland no puede deshacer la minimización mediante una petición de enfoque.
+
+KDE registró el icono en su bandeja real. Se activaron las acciones por D-Bus y se comprobó el cambio de estado de Bypass. Con la ventana cerrada, una señal de 1 kHz a 0,1 pasó por el filtro de +6 dB y alcanzó 0,19952743 en la salida virtual. Mostrar recreó la ventana y Salir terminó el proceso y retiró el nodo. La prueba X11 sin bandeja también verificó el cierre completo.
+
+Quedan pendientes una prueba interactiva del menú con ratón en Plasma, validación del compositor KWin del escritorio principal y pruebas de desconexión prolongada. La prueba de Wayland utiliza labwc, no KWin.
