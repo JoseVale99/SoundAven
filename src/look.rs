@@ -1,6 +1,21 @@
 use iced::{Color, Theme, widget::button};
 use serde::{Deserialize, Serialize};
-pub const STYLES: [(&str, [&str; 3]); 5] = [
+pub const STYLES: [(&str, [&str; 3]); 20] = [
+    ("Pulso", ["#101013", "#F7F4FA", "#FF476C"]),
+    ("Neón", ["#10101D", "#F3F6FF", "#51CFFF"]),
+    ("Lima", ["#121811", "#EFFBEF", "#B0EF51"]),
+    ("Arena", ["#FFF4E3", "#342620", "#A03415"]),
+    ("Vino", ["#211019", "#FCEAF2", "#F677AA"]),
+    ("Océano", ["#091729", "#DCEAFF", "#549CFF"]),
+    ("Orquídea", ["#21122F", "#FBEEFF", "#DA83FF"]),
+    ("Bosque", ["#0D201B", "#F1FFF9", "#60DB88"]),
+    ("Nieve", ["#FAFAFA", "#161622", "#8A267F"]),
+    ("Miel", ["#1D1710", "#FDEDD8", "#FFA833"]),
+    ("Tinta", ["#070708", "#F8F8F8", "#DDDDDD"]),
+    ("Coral", ["#201516", "#FFEFE8", "#FF7567"]),
+    ("Lavanda", ["#F4F1FF", "#23203E", "#6740CD"]),
+    ("Menta", ["#E7FCF6", "#162F2B", "#00785C"]),
+    ("Acero", ["#17212C", "#F2F7FA", "#99BBDD"]),
     ("Laguna", ["#10161F", "#EBF2FC", "#50E1C0"]),
     ("Iris", ["#19172A", "#F4EFFF", "#B8A0FF"]),
     ("Cobre", ["#211B19", "#FFF3E6", "#FFAD70"]),
