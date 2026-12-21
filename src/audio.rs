@@ -1,11 +1,4 @@
-use std::{
-    process::Command,
-    sync::mpsc::Receiver,
-    sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-    },
-};
+use std::{process::Command, sync::Arc, sync::mpsc::Receiver};
 use timbryx_dsp::{Engine, Settings};
 pub fn devices() -> Result<Vec<String>, String> {
     let dump = Command::new("pw-dump")
@@ -39,12 +32,16 @@ pub fn devices() -> Result<Vec<String>, String> {
     Ok(list)
 }
 #[cfg(target_os = "linux")]
-pub fn run(device: &str, rx: Receiver<Settings>, meter: Arc<AtomicU32>) -> Result<(), String> {
+pub fn run(
+    device: &str,
+    rx: Receiver<Settings>,
+    meter: Arc<crate::spectrum::Meter>,
+) -> Result<(), String> {
     use std::ffi::{CString, c_char, c_void};
     struct State {
         engine: Engine,
         rx: Receiver<Settings>,
-        meter: Arc<AtomicU32>,
+        meter: Arc<crate::spectrum::Meter>,
     }
     unsafe extern "C" {
         fn timbryx_run(
@@ -75,8 +72,7 @@ pub fn run(device: &str, rx: Receiver<Settings>, meter: Arc<AtomicU32>) -> Resul
         // pw.c supplies n writable interleaved F32 stereo frames, offset zero.
         let frames = unsafe { std::slice::from_raw_parts_mut(data.cast::<[f32; 2]>(), n as usize) };
         state.engine.process(frames);
-        let peak = frames.iter().flatten().fold(0f32, |p, x| p.max(x.abs()));
-        state.meter.fetch_max(peak.to_bits(), Ordering::Relaxed);
+        state.meter.record(frames);
     }
     use std::sync::mpsc;
     if device == "timbryx" || device.is_empty() {
@@ -104,6 +100,6 @@ pub fn run(device: &str, rx: Receiver<Settings>, meter: Arc<AtomicU32>) -> Resul
     }
 }
 #[cfg(not(target_os = "linux"))]
-pub fn run(_: &str, _: Receiver<Settings>, _: Arc<AtomicU32>) -> Result<(), String> {
+pub fn run(_: &str, _: Receiver<Settings>, _: Arc<crate::spectrum::Meter>) -> Result<(), String> {
     Err("Linux required".into())
 }

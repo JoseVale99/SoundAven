@@ -2,14 +2,11 @@ use iced::widget::column;
 mod audio;
 mod look;
 mod service;
+mod spectrum;
 use iced::{Element, Length::Fill, Theme, widget::*};
 use look::{Look, STYLES, action, soft};
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicU32, Ordering},
-        mpsc,
-    },
+    sync::{Arc, atomic::Ordering, mpsc},
     thread,
     time::Duration,
 };
@@ -25,7 +22,10 @@ struct App {
     device: Option<String>,
     worker: Option<Worker>,
     dirty: bool,
-    meter: Arc<AtomicU32>,
+    meter: Arc<spectrum::Meter>,
+    cursor: usize,
+    bands: [f32; spectrum::BANDS],
+    rms: f32,
     peak: f32,
     status: String,
     remembered: [u8; 5],
@@ -86,6 +86,10 @@ impl App {
                 .err()
                 .unwrap_or_default();
             self.peak = 0.;
+            self.meter = Default::default();
+            self.cursor = 0;
+            self.bands.fill(0.);
+            self.rms = 0.;
         }
     }
     fn update(&mut self, m: Msg) {
@@ -127,7 +131,8 @@ impl App {
                 {
                     self.dirty = tx.try_send(self.s).is_err()
                 }
-                self.peak = f32::from_bits(self.meter.swap(0, Ordering::Relaxed));
+                self.peak = f32::from_bits(self.meter.peak.swap(0, Ordering::Relaxed));
+                (self.bands, self.rms) = self.meter.read(&mut self.cursor);
                 if self.worker.as_ref().is_some_and(|w| w.1.is_finished()) {
                     self.stop()
                 }
@@ -421,6 +426,27 @@ impl App {
                 .spacing(10),
             )
         }
+        let mut graph = Row::new().spacing(5).height(58).align_y(iced::Bottom);
+        for amp in self.bands {
+            let height = (1. + amp.max(0.0001).log10() / 4.).clamp(0., 1.) * 56.;
+            graph = graph.push(
+                container(iced::widget::Space::new())
+                    .width(Fill)
+                    .height(height.max(1.))
+                    .style(move |t: &Theme| container::Style {
+                        background: Some(
+                            if height > 1. {
+                                t.palette().primary
+                            } else {
+                                t.extended_palette().background.strong.color
+                            }
+                            .into(),
+                        ),
+                        border: iced::Border::default().rounded(3),
+                        ..Default::default()
+                    }),
+            )
+        }
         let music = Settings {
             fx: [28, 8, 24, 18, 35],
             pre: -3,
@@ -451,6 +477,18 @@ impl App {
                 ]
                 .spacing(12),
                 device,
+                active.then(|| row![
+                    graph,
+                    text(if self.rms > 0. {
+                        format!("RMS · M\n{:.1} dBFS", 20. * self.rms.log10())
+                    } else {
+                        "RMS · M\n−∞ dBFS".to_string()
+                    })
+                    .width(100)
+                    .size(14)
+                ]
+                .spacing(20)
+                .align_y(iced::Center)),
                 (!self.status.is_empty()).then(|| text(&self.status).size(14)),
                 row![
                     button(t("Flat", "Plano"))

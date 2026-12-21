@@ -1,5 +1,7 @@
 #[path = "../src/audio.rs"]
 mod audio;
+#[path = "../src/spectrum.rs"]
+mod spectrum;
 fn main() {
     assert!(audio::devices().unwrap().iter().any(|d| d == "measurement"));
     let (tx, rx) = std::sync::mpsc::channel();
@@ -12,5 +14,7 @@ fn main() {
         std::thread::sleep(std::time::Duration::from_secs(5));
         drop(tx)
     });
-    audio::run("measurement", rx, Default::default()).unwrap()
+    let meter = std::sync::Arc::new(spectrum::Meter::default());
+    audio::run("measurement", rx, meter.clone()).unwrap();
+    let _ = meter.read(&mut 0);
 }
