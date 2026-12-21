@@ -81,4 +81,4 @@ Development build. Native Linux stereo processing runs at 48 kHz. Windows integr
 
 ## Local Linux packages
 
-See the [packaging guide](packaging/README.md) for RPM, DEB, AppImage and tar.gz builds and their validation limits. This Fedora 45 build requires glibc 2.43. See the [measurement log](docs/status.md) for process CPU, RSS and digital latency.
+See the [packaging guide](packaging/README.md) for RPM, DEB, AppImage and tar.gz builds and their validation limits. The x86-64 compatibility packages target glibc 2.35 or later. See the [measurement log](docs/status.md) for process CPU, RSS and digital latency.

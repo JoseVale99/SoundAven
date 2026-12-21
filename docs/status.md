@@ -6,7 +6,7 @@ El nombre deriva de timbre. Búsqueda web preliminar sin coincidencias exactas. 
 [FxSound](https://github.com/fxsound2/fxsound-app) separa aplicación y DSP, usa JUCE y declara AGPLv3. Referencia funcional de controles y perfiles. Implementación independiente. [EasyEffects](https://github.com/wwmm/easyeffects) sirve de referencia para el procesamiento por cadenas en PipeWire. [CamillaDSP](https://github.com/HEnquist/camilladsp) orienta el diseño por bloques. [AutoEq](https://github.com/jaakkopasanen/AutoEq) queda como formato de importación futuro. Para Windows evaluar APO por endpoint siguiendo el concepto de [Equalizer APO](https://sourceforge.net/projects/equalizerapo/). Faltan prototipo, registro, firma y pruebas en Windows. Investigación de mantenimiento, incidencias y licencias aún parcial. MIT propuesta pendiente de confirmación.
 
 ## ADR 002 · Audio nativo
-Dos pw_stream de libpipewire se ejecutan en el mismo bucle sin callbacks RT independientes. src/pw.c adapta la API C a Rust y conecta un sink virtual con una reproducción dirigida al nodo elegido. FIFO de 8192 tramas, relleno con ceros ante falta de datos y descarte de los más antiguos si se llena. Control cada 10 ms como máximo de espera solicitada al bucle. pw-dump enumera dispositivos. El motor necesita XDG_RUNTIME_DIR. El archivo timbryx.lock evita motores simultáneos.
+Dos pw_stream de libpipewire comparten el reloj del grafo. Con PipeWire anterior a 0.3.50 la captura usa el hilo de audio y el DSP se mantiene en el bucle de control. src/pw.c adapta la API C a Rust y conecta un sink virtual con una reproducción dirigida al nodo elegido. FIFO de 8192 tramas con índices atómicos, relleno con ceros ante falta de datos y descarte de las tramas entrantes que no caben. Control cada 10 ms como máximo de espera solicitada al bucle. pw-dump enumera dispositivos. El motor necesita XDG_RUNTIME_DIR. El archivo timbryx.lock evita motores simultáneos.
 
 El DSP procesa estéreo float32 a 48 kHz. Fundido de 480 muestras entre bancos, suavizado de ganancias, retardo cruzado, expansión Mid/Side, compresión enlazada y límite de pico por muestra. La interfaz lee una instantánea atómica del centro estéreo y calcula FFT de 2048 muestras con ventana Hann, 24 bandas y RMS. Las señales en oposición de fase pueden cancelarse en esta vista. El pico conserva ambos canales.
 
@@ -45,7 +45,7 @@ Quedan pendientes una prueba interactiva del menú con ratón en Plasma, pruebas
 
 La prueba sobre el escritorio Plasma utilizó una ventana Wayland de Timbryx con scripts temporales de KWin limitados al PID y al título de esa ventana. Se solicitaron maximización, restauración, minimización y cierre desde el compositor. La prueba con clics de la barra corresponde a labwc. Se comprobó la destrucción de la superficie, el cambio de salida con la interfaz cerrada, la reapertura desde la bandeja y la desaparición del nodo al salir.
 
-El registro nativo de PipeWire alimenta la selección de salida en el motor de la aplicación y del servicio. La entrada se mantiene al reemplazar el flujo de reproducción. En ausencia de salida se descarta el audio entrante. Ante la caída del servidor se conserva el motor y se reintenta con esperas de hasta tres segundos.
+El registro nativo de PipeWire alimenta la selección de salida en el motor de la aplicación y del servicio. La entrada se mantiene al reemplazar el flujo de reproducción. Al cambiar de salida se vacía la cola para no reproducir audio acumulado. Ante la caída del servidor se conserva el motor y se reintenta con esperas de hasta tres segundos.
 
 En el servidor aislado se midieron dos ciclos completos de conexión y desconexión, pérdida y retorno del nodo original y reinicio del servidor. El pico de salida fue 0,199527 para un seno de 1 kHz a 0,1 con +6 dB. Estas pruebas no miden la duración de las interrupciones. Quedan por validar los perfiles Bluetooth con cambios de nombre y más modelos de hardware.
 
@@ -65,4 +65,18 @@ Antes de almacenar en caché la geometría de las bandas, la misma prueba con ve
 
 **Conector físico.** ALSA informó on → off → on y el puerto activo cambió de auriculares a altavoces y de vuelta a auriculares. El nodo de audio interno mantuvo su nombre. El proceso inicial expiró durante la pausa anterior a la verificación de reconexión y se inició uno nuevo para la segunda medición. No se acredita continuidad de un único proceso durante el ciclo físico completo. La primera señal no produjo datos de correlación concluyentes. La segunda se midió con las demás fuentes pausadas y los audífonos fuera de los oídos.
 
-**Paquetes de prueba.** RPM, DEB, AppImage y tar.gz locales, sin firma y sin publicación. La compilación de Fedora requiere glibc 2.43. Ver packaging/README.md para los límites de las pruebas de instalación.
+**Paquetes de prueba.** RPM, DEB, AppImage y tar.gz locales, sin firma y sin publicación. El empaquetado comprueba que ningún símbolo requiera una glibc posterior a 2.35. Ver packaging/README.md para los límites de las pruebas de instalación.
+
+## Compatibilidad Linux x86-64
+
+El enlace de compatibilidad usa las bibliotecas de Ubuntu 22.04. La versión máxima de los símbolos requeridos bajó de GLIBC_2.43 a GLIBC_2.35. El ejecutable se enlaza dinámicamente con las bibliotecas del sistema de destino. El control de empaquetado rechaza regresiones. PipeWire 0.3.48 no incluye el campo requested de pw_buffer. La ruta antigua utiliza el reloj del grafo y captura en el hilo de datos. La reproducción y el DSP siguen en el hilo de control.
+
+La prueba de contenedores ejecuta APT o DNF, comprueba las bibliotecas, enumera la salida virtual con cada formato, envía una señal estéreo de 1 kHz por el servicio y la captura en el monitor del destino. También abre la ventana en Xvfb y elimina el paquete. El umbral de la señal permite variaciones de hasta el 10 % del recuento de muestras sobre el nivel de prueba. No garantiza ausencia de cortes. Los contenedores no tienen escritorio Plasma, dispositivos físicos ni una sesión systemd de usuario.
+
+| Contenedor x86-64 | glibc | PipeWire | Instalación limpia dev1 | Actualización a dev2 |
+| --- | --- | --- | ---: | ---: |
+| Ubuntu 22.04.5 LTS | 2.35 | 0.3.48 | 93 952 | 96 000 |
+| Debian 12 | 2.36 | 0.3.65 | 96 000 | 96 000 |
+| Fedora 43 | 2.42 | 1.4.11 | 96 000 | 96 000 |
+
+Las cifras cuentan muestras individuales por encima de 100 en valor absoluto en PCM de 16 bits, con 96 000 esperadas entre ambos canales. La primera captura de Ubuntu quedó un 2,13 % por debajo. No se aisló la causa. La segunda prueba partió de contenedores distintos con la revisión anterior instalada. El binario de la prueba limpia y el de dev2 coincidieron byte por byte. Pasaron la apertura de ventana, la enumeración del dispositivo con los tres formatos aplicables y la eliminación del paquete en las seis ejecuciones. La prueba independiente de +6 dB en Fedora 45 obtuvo un pico de 0,199527 con entrada de 0,1.
