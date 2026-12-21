@@ -1,6 +1,10 @@
 use super::{Settings, path};
 use std::{collections::BTreeMap, fs, io};
 pub type Bank = BTreeMap<String, Settings>;
+pub fn is_factory(name: &str) -> bool {
+    static FACTORY: std::sync::LazyLock<Bank> = std::sync::LazyLock::new(factory);
+    FACTORY.contains_key(name)
+}
 pub fn factory() -> Bank {
     let mut bank = Bank::new();
     for (name, gain, fx, pre) in [

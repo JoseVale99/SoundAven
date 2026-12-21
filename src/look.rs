@@ -1,7 +1,11 @@
 use iced::{Color, Theme, widget::button};
 use serde::{Deserialize, Serialize};
-pub const STYLES: [(&str, [&str; 3]); 20] = [
-    ("Pulso", ["#19191B", "#F7F4FA", "#FF345C"]),
+pub const STYLES: [(&str, [&str; 3]); 25] = [
+    ("Pulso", ["#101014", "#F7F4FA", "#FF4165"]),
+    ("Aurora", ["#08171C", "#E1FBF9", "#44E0C7"]),
+    ("Índigo", ["#121327", "#F7F5FF", "#A19AFF"]),
+    ("Atardecer", ["#231426", "#FFEDF1", "#FF9072"]),
+    ("Porcelana", ["#F0F4F8", "#172942", "#006C83"]),
     ("Neón", ["#10101D", "#F3F6FF", "#51CFFF"]),
     ("Lima", ["#121811", "#EFFBEF", "#B0EF51"]),
     ("Arena", ["#FFF4E3", "#342620", "#A03415"]),
@@ -20,18 +24,22 @@ pub const STYLES: [(&str, [&str; 3]); 20] = [
     ("Iris", ["#19172A", "#F4EFFF", "#B8A0FF"]),
     ("Cobre", ["#211B19", "#FFF3E6", "#FFAD70"]),
     ("Ártico", ["#F2F6FC", "#152441", "#1759CA"]),
+    ("Rubí", ["#190F19", "#FFF0F5", "#FB6294"]),
     ("Grafito", ["#111214", "#F2F3F5", "#F3CE60"]),
 ];
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Look {
     pub colors: [String; 3],
     pub es: bool,
+    #[serde(default)]
+    pub manual: bool,
 }
 impl Default for Look {
     fn default() -> Self {
         Self {
             colors: STYLES[0].1.map(String::from),
             es: std::env::var("LANG").unwrap_or_default().starts_with("es"),
+            manual: false,
         }
     }
 }
@@ -108,6 +116,7 @@ mod tests {
             let look = Look {
                 colors: colors.map(String::from),
                 es: true,
+                manual: false,
             };
             assert!(look.theme().is_some());
             assert_eq!(

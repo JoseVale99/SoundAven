@@ -154,7 +154,7 @@ fn endpoints() {
     );
 }
 
-pub struct Power;
+pub struct Power(pub bool);
 impl canvas::Program<Msg> for Power {
     type State = ();
     fn draw(
@@ -177,10 +177,55 @@ impl canvas::Program<Msg> for Power {
         });
         f.stroke(
             &path,
-            Stroke::default()
-                .with_width(2.3)
-                .with_color(t.extended_palette().primary.base.text),
+            Stroke::default().with_width(2.3).with_color(if self.0 {
+                t.extended_palette().primary.base.text
+            } else {
+                t.palette().primary
+            }),
         );
         vec![f.into_geometry()]
+    }
+}
+
+pub struct Spectrum(pub [f32; crate::spectrum::BANDS]);
+impl canvas::Program<Msg> for Spectrum {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        r: &Renderer,
+        theme: &Theme,
+        b: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut frame = Frame::new(r, b.size());
+        let accent = theme.palette().primary;
+        let step = b.width / (self.0.len() * 4) as f32;
+        let bars = Path::new(|path| {
+            for (i, amp) in self.0.iter().copied().enumerate() {
+                let next = self.0.get(i + 1).copied().unwrap_or(amp);
+                for j in 0..4 {
+                    let value = amp + (next - amp) * j as f32 / 4.;
+                    let height =
+                        ((1. + value.max(1e-4).log10() / 4.).clamp(0., 1.) * b.height).max(2.);
+                    path.rectangle(
+                        Point::new(
+                            (i * 4 + j) as f32 * step + step * 0.22,
+                            (b.height - height) / 2.,
+                        ),
+                        iced::Size::new(step * 0.56, height),
+                    );
+                }
+            }
+        });
+        frame.fill(
+            &bars,
+            accent.scale_alpha(if self.0.iter().any(|x| *x > 0.0001) {
+                0.95
+            } else {
+                0.24
+            }),
+        );
+        vec![frame.into_geometry()]
     }
 }

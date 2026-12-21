@@ -12,6 +12,7 @@ enum Win {
 use iced::widget::column;
 mod audio;
 mod look;
+mod routing;
 mod service;
 mod spectrum;
 use iced::{Element, Length::Fill, Theme, widget::*};
@@ -31,6 +32,7 @@ struct App {
     tray_ready: bool,
     updates: Option<tray::Updates>,
     minimized: bool,
+    height: f32,
     window: Option<window::Id>,
     bank: profiles::Bank,
     name: String,
@@ -40,7 +42,7 @@ struct App {
     scanning: bool,
     scan_error: Option<String>,
     routed: Option<String>,
-    route_events: Option<mpsc::Receiver<Option<String>>>,
+    route_events: Option<mpsc::Receiver<routing::Event>>,
     device: Option<String>,
     worker: Option<Worker>,
     dirty: bool,
@@ -58,6 +60,7 @@ struct App {
 enum Msg {
     Tray(tray::Event),
     Focused(window::Id),
+    Resized(f32),
     Window(Win),
     Name(String),
     Select(String),
@@ -72,6 +75,7 @@ enum Msg {
     Load,
     Tick,
     Lang,
+    Automatic(bool),
     Open,
     Apply,
     Cancel,
@@ -133,6 +137,7 @@ impl App {
     fn update(&mut self, m: Msg) {
         match m {
             Msg::Window(_) | Msg::Tray(_) | Msg::Focused(_) => {}
+            Msg::Resized(height) => self.height = height,
             Msg::Name(v) => self.name = v.chars().take(48).collect(),
             Msg::Select(n) => {
                 if let Some(s) = self.bank.get(&n).copied() {
@@ -173,6 +178,11 @@ impl App {
                     }
                 }
             }
+            Msg::Automatic(on) => {
+                if let Some(d) = &mut self.draft {
+                    d.manual = !on;
+                }
+            }
             Msg::Lang => {
                 if let Some(d) = &mut self.draft {
                     d.es = !d.es
@@ -189,10 +199,20 @@ impl App {
                 }
             }
             Msg::Tick => {
-                if let Some(events) = &self.route_events
-                    && let Some(latest) = events.try_iter().last()
-                {
-                    self.routed = latest;
+                if let Some(events) = &self.route_events {
+                    for event in events.try_iter() {
+                        match event {
+                            routing::Event::Output(next) => self.routed = next,
+                            routing::Event::Manual => {
+                                self.status = if self.look.es {
+                                    "Elige Timbryx como salida del reproductor"
+                                } else {
+                                    "Choose Timbryx as your player's output"
+                                }
+                                .into()
+                            }
+                        }
+                    }
                 }
 
                 if self.dirty
@@ -202,7 +222,14 @@ impl App {
                 }
                 self.peak = f32::from_bits(self.meter.peak.swap(0, Ordering::Relaxed));
                 if self.window.is_some() && !self.minimized {
-                    (self.bands, self.rms) = self.meter.read(&mut self.cursor);
+                    let (bands, rms) = self.meter.read(&mut self.cursor);
+                    self.rms = rms;
+                    for (v, next) in self.bands.iter_mut().zip(bands) {
+                        *v = next.max(*v * 0.65);
+                        if *v < 0.0001 {
+                            *v = 0.;
+                        }
+                    }
                 }
                 if self.worker.as_ref().is_some_and(|w| w.1.is_finished()) {
                     self.stop()
@@ -244,9 +271,10 @@ impl App {
                     let _ = tx.send(self.s);
                     let (events, receiver) = mpsc::channel();
                     self.route_events = Some(receiver);
+                    let automatic = !self.look.manual;
                     self.worker = Some((
                         tx,
-                        thread::spawn(move || audio::run(&d, rx, meter, Some(events))),
+                        thread::spawn(move || audio::run(&d, rx, meter, Some((events, automatic)))),
                     ))
                 }
             }
@@ -469,7 +497,13 @@ impl App {
                 choices = choices.push(
                     button(
                         column![
-                            text("━━━━").color(accent),
+                            progress_bar(0.0..=1., 0.72).girth(5).style(move |_| {
+                                progress_bar::Style {
+                                    background: accent.scale_alpha(0.18).into(),
+                                    bar: accent.into(),
+                                    border: iced::Border::default().rounded(4),
+                                }
+                            }),
                             text(*name).color(look::hex(colors[1]).unwrap())
                         ]
                         .spacing(4),
@@ -541,6 +575,12 @@ impl App {
                         .on_press(Msg::Lang)
                     ]
                     .align_y(iced::Center),
+                    checkbox(!d.manual)
+                        .label(t(
+                            "Connect players automatically on engine start",
+                            "Conectar reproductores automáticamente al encender"
+                        ))
+                        .on_toggle(Msg::Automatic),
                     text(t(
                         "Choose a theme or customize the colors below.",
                         "Elige un tema o personaliza los colores."
@@ -589,6 +629,7 @@ impl App {
             .into();
         }
         let s = self.s;
+        let compact = self.height > 0. && self.height < 655.;
         let active = self.worker.is_some();
         let device: Element<'_, Msg> = if active {
             column![
@@ -598,10 +639,17 @@ impl App {
                         .unwrap_or(t("Waiting for output…", "Esperando la salida…"))
                 )
                 .size(15),
-                text(t(
-                    "Select Timbryx as system output",
-                    "Selecciona Timbryx como salida del sistema"
-                ))
+                text(if s.bypass {
+                    t("Bypass · original audio", "Bypass · audio original")
+                } else if self.peak > 0.00001 {
+                    t("Processing audio", "Procesando audio")
+                } else {
+                    t(
+                        "Waiting for audio · choose Timbryx in the player",
+                        "Sin señal · elige Timbryx en el reproductor",
+                    )
+                })
+                .color(self.palette().primary)
                 .size(12)
             ]
             .spacing(3)
@@ -618,7 +666,7 @@ impl App {
             .spacing(8)
             .into()
         };
-        let mut fx = Column::new().spacing(10);
+        let mut fx = Column::new().spacing(if compact { 4 } else { 10 });
         for (i, name) in [
             t("Clarity", "Claridad"),
             t("Room", "Ambiente"),
@@ -692,46 +740,26 @@ impl App {
                 .spacing(3),
             );
         }
-        let mut bars = Row::new().spacing(4).height(90).align_y(Center);
-        for (i, amp) in self.bands.iter().copied().enumerate() {
-            for j in 0..4 {
-                let next = self.bands.get(i + 1).copied().unwrap_or(amp);
-                let amp = amp + (next - amp) * j as f32 / 4.;
-                let height = (1. + amp.max(0.0001).log10() / 4.).clamp(0., 1.) * 86.;
-
-                bars = bars.push(
-                    container(Space::new())
-                        .width(Fill)
-                        .height(height.max(2.))
-                        .style(move |t: &Theme| container::Style {
-                            background: Some(
-                                t.palette()
-                                    .primary
-                                    .scale_alpha(if height < 2. { 0.32 } else { 0.9 })
-                                    .into(),
-                            ),
-                            border: iced::Border::default().rounded(4),
-                            ..Default::default()
-                        }),
-                )
-            }
-        }
+        let bars = canvas(plot::Spectrum(self.bands)).width(Fill).height(Fill);
         let name = self.name.trim();
-        let can_save = !name.is_empty() && !profiles::factory().contains_key(name);
+        let can_save = !name.is_empty() && !profiles::is_factory(name);
         let selected = self
             .selected
             .as_ref()
             .filter(|k| self.bank.get(*k) == Some(&s));
         let panel = |t: &Theme| container::Style {
             background: Some(
-                if t.palette().background.r < 0.5 {
-                    iced::Color::BLACK.scale_alpha(0.32)
+                if t.extended_palette().is_dark {
+                    iced::Color::WHITE.scale_alpha(0.038)
                 } else {
-                    iced::Color::WHITE.scale_alpha(0.64)
+                    iced::Color::WHITE.scale_alpha(0.78)
                 }
                 .into(),
             ),
-            border: iced::Border::default().rounded(14),
+            border: iced::Border::default()
+                .rounded(12)
+                .width(1)
+                .color(t.palette().text.scale_alpha(0.07)),
             ..Default::default()
         };
         let active_label = if active {
@@ -739,157 +767,163 @@ impl App {
         } else {
             t("Start", "Iniciar")
         };
-        scrollable(
-            column![
-                row![
-                    pick_list(
-                        self.bank.keys().cloned().collect::<Vec<_>>(),
-                        selected,
-                        Msg::Select
-                    )
-                    .placeholder(t("Custom", "Personalizado"))
-                    .width(iced::Length::FillPortion(2))
-                    .padding(10),
-                    container(device).width(iced::Length::FillPortion(3)),
-                    tooltip(
-                        button(canvas(plot::Power).width(24).height(24))
-                            .padding(11)
-                            .style(|t: &Theme, status| {
-                                let mut style = action(t, status);
-                                style.border.radius = 24.into();
-                                style.shadow = iced::Shadow {
-                                    color: t.palette().primary.scale_alpha(0.4),
-                                    blur_radius: 16.,
-                                    ..Default::default()
-                                };
-                                style
-                            })
-                            .on_press_maybe(
-                                (active || self.device.is_some()).then_some(Msg::Toggle)
-                            ),
-                        text(active_label),
-                        tooltip::Position::Bottom
-                    )
-                    .style(container::rounded_box)
+        column![
+            row![
+                pick_list(
+                    self.bank.keys().cloned().collect::<Vec<_>>(),
+                    selected,
+                    Msg::Select
+                )
+                .placeholder(t("Custom", "Personalizado"))
+                .width(iced::Length::FillPortion(2))
+                .padding(10),
+                container(device).width(iced::Length::FillPortion(3)),
+                tooltip(
+                    button(canvas(plot::Power(active)).width(24).height(24))
+                        .padding(10)
+                        .style(move |t: &Theme, status| {
+                            let mut style = if active {
+                                action(t, status)
+                            } else {
+                                soft(t, status)
+                            };
+                            style.border.radius = 24.into();
+                            style.border.width = 1.;
+                            style.border.color = t.palette().primary.scale_alpha(0.55);
+                            style
+                        })
+                        .on_press_maybe((active || self.device.is_some()).then_some(Msg::Toggle)),
+                    text(active_label),
+                    tooltip::Position::Bottom
+                )
+                .style(container::rounded_box)
+            ]
+            .align_y(Center)
+            .spacing(14),
+            container(
+                column![
+                    row![
+                        text(t("SPECTRUM", "ESPECTRO")).size(12).width(Fill),
+                        text(if active && self.peak > 0.00001 {
+                            format!(
+                                "RMS   {:.1}    /    Peak   {:.1} dBFS",
+                                20. * self.rms.max(0.000001).log10(),
+                                20. * self.peak.log10()
+                            )
+                        } else if active {
+                            t("Waiting for signal", "Esperando señal").into()
+                        } else {
+                            t("Engine off", "Motor apagado").into()
+                        })
+                        .size(13)
+                    ],
+                    bars
                 ]
-                .align_y(Center)
-                .spacing(14),
+                .spacing(4)
+            )
+            .padding([10, 16])
+            .height(iced::Length::FillPortion(1))
+            .style(panel),
+            row![
+                container(fx)
+                    .width(200)
+                    .height(Fill)
+                    .center_y(Fill)
+                    .padding([8, 14])
+                    .style(panel),
                 container(
                     column![
                         row![
-                            text(t("SPECTRUM", "ESPECTRO")).size(12).width(Fill),
-                            text(if active {
-                                format!(
-                                    "RMS   {:.1}    /    Peak   {:.1} dBFS",
-                                    20. * self.rms.log10(),
-                                    20. * self.peak.log10()
-                                )
-                            } else {
-                                t("Engine off", "Motor apagado").into()
-                            })
-                            .size(13)
-                        ],
-                        bars
-                    ]
-                    .spacing(4)
-                )
-                .padding(16)
-                .style(panel),
-                row![
-                    container(fx).width(198).padding(16).style(panel),
-                    container(
-                        column![
-                            row![
-                                text(t("Bands", "Bandas")).size(15),
-                                pick_list(
-                                    [10usize, 15, 31],
-                                    Some(s.gain.len()),
-                                    move |n| Msg::Set(Settings {
-                                        gain: s.gain.resized(n),
-                                        ..s
-                                    })
-                                )
-                                .width(78),
-                                Space::new().width(Fill),
-                                text(format!("Pre  {:+} dB", s.pre)).size(14),
-                                slider(-12..=12, s.pre, move |pre| Msg::Set(Settings { pre, ..s }))
-                                    .width(105),
-                                button(t("Reset", "Reiniciar"))
-                                    .style(soft)
-                                    .on_press(Msg::Set(Settings {
-                                        gain: {
-                                            let mut g = s.gain;
-                                            g.fill(0);
-                                            g
-                                        },
-                                        pre: 0,
-                                        peak: 0,
-                                        ..s
-                                    }))
-                            ]
-                            .spacing(12)
-                            .align_y(Center),
-                            canvas(plot::Curve(s)).width(Fill).height(200)
+                            text(t("Bands", "Bandas")).size(15),
+                            pick_list([10usize, 15, 31], Some(s.gain.len()), move |n| Msg::Set(
+                                Settings {
+                                    gain: s.gain.resized(n),
+                                    ..s
+                                }
+                            ))
+                            .width(78),
+                            Space::new().width(Fill),
+                            text(format!("Pre  {:+} dB", s.pre)).size(14),
+                            slider(-12..=12, s.pre, move |pre| Msg::Set(Settings { pre, ..s }))
+                                .width(105),
+                            button(t("Reset", "Reiniciar"))
+                                .style(soft)
+                                .on_press(Msg::Set(Settings {
+                                    gain: {
+                                        let mut g = s.gain;
+                                        g.fill(0);
+                                        g
+                                    },
+                                    pre: 0,
+                                    peak: 0,
+                                    ..s
+                                }))
                         ]
-                        .spacing(5)
-                    )
-                    .width(Fill)
-                    .padding(16)
-                    .style(panel)
-                ]
-                .spacing(14),
-                container(
-                    row![
-                        text(t("Parametric", "Paramétrico")),
-                        text(format!("{} Hz", s.freq)).size(14),
-                        slider(20..=20000, s.freq, move |freq| Msg::Set(Settings {
-                            freq,
-                            ..s
-                        })),
-                        text(format!("Q {:.1}", s.q as f32 / 10.)).size(14),
-                        slider(2..=100, s.q, move |q| Msg::Set(Settings { q, ..s })),
-                        text(format!("{:+} dB", s.peak)).size(14),
-                        slider(-12..=12, s.peak, move |peak| Msg::Set(Settings {
-                            peak,
-                            ..s
-                        }))
+                        .spacing(12)
+                        .align_y(Center),
+                        canvas(plot::Curve(s)).width(Fill).height(Fill)
                     ]
-                    .align_y(Center)
-                    .spacing(15)
+                    .spacing(5)
                 )
-                .padding(17)
-                .style(panel),
+                .width(Fill)
+                .height(Fill)
+                .padding([10, 14])
+                .style(panel)
+            ]
+            .spacing(12)
+            .height(iced::Length::FillPortion(2)),
+            container(
                 row![
-                    text_input(t("Name your preset", "Nombre de tu perfil"), &self.name)
-                        .on_input(Msg::Name)
-                        .padding(10),
-                    button(if self.bank.contains_key(name) && can_save {
-                        t("Update preset", "Actualizar perfil")
-                    } else {
-                        t("Save preset", "Guardar perfil")
-                    })
-                    .style(action)
-                    .padding([10, 15])
-                    .on_press_maybe(can_save.then_some(Msg::Store)),
-                    button(t("Save session", "Guardar sesión"))
-                        .style(soft)
-                        .padding([10, 15])
-                        .on_press(Msg::Save),
-                    button(t("Restore", "Restaurar"))
-                        .style(soft)
-                        .padding([10, 15])
-                        .on_press(Msg::Load),
-                    checkbox(s.bypass)
-                        .label("Bypass")
-                        .on_toggle(move |bypass| Msg::Set(Settings { bypass, ..s }))
+                    text(t("Parametric", "Paramétrico")),
+                    text(format!("{} Hz", s.freq)).size(14),
+                    slider(20..=20000, s.freq, move |freq| Msg::Set(Settings {
+                        freq,
+                        ..s
+                    })),
+                    text(format!("Q {:.1}", s.q as f32 / 10.)).size(14),
+                    slider(2..=100, s.q, move |q| Msg::Set(Settings { q, ..s })),
+                    text(format!("{:+} dB", s.peak)).size(14),
+                    slider(-12..=12, s.peak, move |peak| Msg::Set(Settings {
+                        peak,
+                        ..s
+                    }))
                 ]
                 .align_y(Center)
-                .spacing(12),
-                text(&self.status).size(14)
+                .spacing(15)
+            )
+            .padding([10, 14])
+            .style(panel),
+            row![
+                text_input(t("Name your preset", "Nombre de tu perfil"), &self.name)
+                    .on_input(Msg::Name)
+                    .padding(10),
+                button(if self.bank.contains_key(name) && can_save {
+                    t("Update preset", "Actualizar perfil")
+                } else {
+                    t("Save preset", "Guardar perfil")
+                })
+                .style(action)
+                .padding([8, 13])
+                .on_press_maybe(can_save.then_some(Msg::Store)),
+                button(t("Save session", "Guardar sesión"))
+                    .style(soft)
+                    .padding([8, 13])
+                    .on_press(Msg::Save),
+                button(t("Restore", "Restaurar"))
+                    .style(soft)
+                    .padding([8, 13])
+                    .on_press(Msg::Load),
+                checkbox(s.bypass)
+                    .label("Bypass")
+                    .on_toggle(move |bypass| Msg::Set(Settings { bypass, ..s }))
             ]
-            .spacing(14)
-            .padding(20),
-        )
+            .align_y(Center)
+            .spacing(12),
+            text(&self.status).size(12).height(15)
+        ]
+        .height(Fill)
+        .spacing(if compact { 6 } else { 10 })
+        .padding([10, 16])
         .into()
     }
 }
@@ -952,6 +986,7 @@ fn main() -> iced::Result {
             iced::Subscription::batch([
                 meter,
                 window::events().filter_map(|(id, event)| match event {
+                    window::Event::Resized(size) => Some(Msg::Resized(size.height)),
                     window::Event::Focused => Some(Msg::Focused(id)),
                     window::Event::CloseRequested => Some(Msg::Window(Win::Close)),
                     _ => None,
@@ -1029,10 +1064,12 @@ mod tests {
         assert!(serde_json::from_str::<timbryx_dsp::Gains>("[1,2]").is_err());
         a.update(Msg::Open);
         a.update(Msg::Style(3));
-        a.update(Msg::Color(2, "#1144A0".into()));
+        a.update(Msg::Color(2, "#66AAFF".into()));
         a.update(Msg::Lang);
+        a.update(Msg::Automatic(false));
         a.update(Msg::Apply);
         assert!(a.draft.is_none());
+        assert!(a.look.manual);
         assert_eq!(Look::load(), a.look);
         a.update(Msg::Open);
         a.update(Msg::Style(2));

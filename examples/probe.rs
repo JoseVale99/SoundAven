@@ -1,5 +1,8 @@
 #[path = "../src/audio.rs"]
 mod audio;
+#[path = "../src/routing.rs"]
+#[allow(dead_code)]
+mod routing;
 #[path = "../src/spectrum.rs"]
 mod spectrum;
 fn main() {

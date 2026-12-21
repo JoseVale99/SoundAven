@@ -71,13 +71,14 @@ pub fn run(
     device: &str,
     rx: Receiver<Settings>,
     meter: Arc<crate::spectrum::Meter>,
-    notify: Option<std::sync::mpsc::Sender<Option<String>>>,
+    notify: Option<(std::sync::mpsc::Sender<crate::routing::Event>, bool)>,
 ) -> Result<(), String> {
     use std::ffi::{CString, c_char, c_void};
     struct State {
         routes: Routes,
         current: Option<CString>,
-        notify: Option<std::sync::mpsc::Sender<Option<String>>>,
+        notify: Option<std::sync::mpsc::Sender<crate::routing::Event>>,
+        router: Option<mpsc::Sender<Option<String>>>,
         engine: Engine,
         rx: Receiver<Settings>,
         meter: Arc<crate::spectrum::Meter>,
@@ -96,7 +97,14 @@ pub fn run(
                 i32,
             ),
             target: extern "C" fn(*mut c_void) -> *const c_char,
+            player: extern "C" fn(*mut c_void),
         ) -> i32;
+    }
+    extern "C" fn player(ptr: *mut c_void) {
+        let state = unsafe { &mut *ptr.cast::<State>() };
+        if let (Some(router), Some(current)) = (&state.router, &state.current) {
+            let _ = router.send(Some(current.to_string_lossy().into_owned()));
+        }
     }
     extern "C" fn change(
         ptr: *mut c_void,
@@ -131,7 +139,10 @@ pub fn run(
         if state.current.as_ref().and_then(|v| v.to_str().ok()) != next {
             state.current = next.and_then(|v| CString::new(v).ok());
             if let Some(tx) = &state.notify {
-                let _ = tx.send(next.map(String::from));
+                let _ = tx.send(crate::routing::Event::Output(next.map(String::from)));
+                if let Some(router) = &state.router {
+                    let _ = router.send(next.map(String::from));
+                }
             }
         }
         state
@@ -181,7 +192,11 @@ pub fn run(
             ..Default::default()
         },
         current: None,
-        notify,
+        router: notify
+            .as_ref()
+            .filter(|(_, on)| *on)
+            .map(|(tx, _)| crate::routing::start(tx.clone())),
+        notify: notify.map(|(tx, _)| tx),
         engine: Engine::default(),
         rx,
         meter,
@@ -189,7 +204,16 @@ pub fn run(
     let mut delay = 250;
     loop {
         let started = std::time::Instant::now();
-        let r = unsafe { timbryx_run((&raw mut state).cast(), process, poll, change, target) };
+        let r = unsafe {
+            timbryx_run(
+                (&raw mut state).cast(),
+                process,
+                poll,
+                change,
+                target,
+                player,
+            )
+        };
         if r == 0 {
             return Ok(());
         }
@@ -208,7 +232,7 @@ pub fn run(
         state.routes.available.clear();
         state.current = None;
         if let Some(tx) = &state.notify {
-            let _ = tx.send(None);
+            let _ = tx.send(crate::routing::Event::Output(None));
         }
         if started.elapsed().as_secs() > 3 {
             delay = 250;
@@ -228,7 +252,7 @@ pub fn run(
     _: &str,
     _: Receiver<Settings>,
     _: Arc<crate::spectrum::Meter>,
-    _: Option<std::sync::mpsc::Sender<Option<String>>>,
+    _: Option<(std::sync::mpsc::Sender<crate::routing::Event>, bool)>,
 ) -> Result<(), String> {
     Err("Linux required".into())
 }

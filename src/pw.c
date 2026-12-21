@@ -18,6 +18,7 @@ struct bridge {
     bool changed, failed, initial, has_requested;
     const struct spa_io_position *position;
     int sync_seq;
+    void (*player)(void *);
     void (*device)(void *,uint32_t,const char *,const char *,const char *,int);
     void *user;
     void (*process)(void *,float *,unsigned);
@@ -39,6 +40,8 @@ static void added(void *p,uint32_t id,uint32_t permissions,const char *type,
     if (!props || strcmp(type,PW_TYPE_INTERFACE_Node)) return;
     const char *cls=spa_dict_lookup(props,PW_KEY_MEDIA_CLASS);
     const char *name=spa_dict_lookup(props,PW_KEY_NODE_NAME);
+    if (!b->initial && cls && !strcmp(cls,"Stream/Output/Audio")
+        && name && strcmp(name,"timbryx.output")) b->player(b->user);
     if (!cls || strcmp(cls,"Audio/Sink") || !name || !strcmp(name,"timbryx")) return;
     b->device(b->user,id,name,spa_dict_lookup(props,PW_KEY_NODE_DESCRIPTION),
               spa_dict_lookup(props,"device.form-factor"),b->initial);
@@ -120,12 +123,12 @@ static const struct pw_stream_events output={PW_VERSION_STREAM_EVENTS,.state_cha
 static void init_pw(void) { pw_init(NULL,NULL); }
 int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_user)(void*),
                 void (*device)(void*,uint32_t,const char*,const char*,const char*,int),
-                const char *(*target)(void*)) {
+                const char *(*target)(void*),void (*player)(void*)) {
     static pthread_once_t init=PTHREAD_ONCE_INIT;
     pthread_once(&init,init_pw);
     struct pw_loop *loop=pw_loop_new(NULL);
     if (!loop) return -ENOMEM;
-    struct bridge b={.has_requested=supports_requested(),.user=user,.process=process,.device=device,.initial=true};
+    struct bridge b={.has_requested=supports_requested(),.user=user,.process=process,.device=device,.player=player,.initial=true};
     pw_loop_enter(loop);
     b.in=pw_stream_new_simple(loop,"Timbryx",pw_properties_new(
         PW_KEY_NODE_NAME,"timbryx",PW_KEY_NODE_DESCRIPTION,"Timbryx",
