@@ -1,6 +1,7 @@
 #[path = "../src/audio.rs"]
 mod audio;
 fn main() {
+    assert!(audio::devices().unwrap().iter().any(|d| d == "measurement"));
     let (tx, rx) = std::sync::mpsc::channel();
     tx.send(timbryx_dsp::Settings {
         peak: 6,

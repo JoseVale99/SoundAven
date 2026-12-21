@@ -1978,7 +1978,9 @@ dependencies = [
 name = "timbryx"
 version = "0.1.0-dev"
 dependencies = [
+ "cc",
  "iced",
+ "pkg-config",
  "serde",
  "serde_json",
  "timbryx-dsp",

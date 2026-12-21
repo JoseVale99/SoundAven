@@ -1,6 +1,5 @@
 use std::{
-    io::{Read, Write},
-    process::{Child, Command, Stdio},
+    process::Command,
     sync::mpsc::Receiver,
     sync::{
         Arc,
@@ -8,123 +7,95 @@ use std::{
     },
 };
 use timbryx_dsp::{Engine, Settings};
-fn pactl(args: &[&str]) -> Result<String, String> {
-    let r = Command::new("pactl")
-        .args(args)
+pub fn devices() -> Result<Vec<String>, String> {
+    let dump = Command::new("pw-dump")
         .output()
         .map_err(|e| e.to_string())?;
-    if !r.status.success() {
-        return Err(String::from_utf8_lossy(&r.stderr).into_owned());
+    if !dump.status.success() {
+        return Err(String::from_utf8_lossy(&dump.stderr).into_owned());
     }
-    Ok(String::from_utf8_lossy(&r.stdout).trim().into())
-}
-pub fn devices() -> Result<Vec<String>, String> {
-    let default = pactl(&["get-default-sink"])?;
-    let mut list: Vec<_> = pactl(&["list", "short", "sinks"])?
-        .lines()
-        .filter_map(|l| l.split_whitespace().nth(1))
-        .filter(|s| *s != "timbryx")
-        .map(String::from)
-        .collect();
-    list.sort_by_key(|s| s != &default);
-    Ok(list)
-}
-struct Route(String);
-impl Drop for Route {
-    fn drop(&mut self) {
-        let _ = pactl(&["unload-module", &self.0]);
-    }
-}
-struct Stream(Child);
-impl Drop for Stream {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-pub fn run(device: &str, rx: Receiver<Settings>, meter: Arc<AtomicU32>) -> Result<(), String> {
-    if !devices()?.iter().any(|s| s == device)
-        || pactl(&["list", "short", "sinks"])?
-            .lines()
-            .any(|l| l.split_whitespace().nth(1) == Some("timbryx"))
-    {
-        return Err("Output unavailable or Timbryx already active".into());
-    }
-    let _route = Route(pactl(&[
-        "load-module",
-        "module-null-sink",
-        "sink_name=timbryx",
-        "sink_properties=device.description=Timbryx",
-        "rate=48000",
-        "channels=2",
-    ])?);
-    let args = [
-        "--raw",
-        "--format=float32le",
-        "--channels=2",
-        "--rate=48000",
-        "--latency-msec=25",
-        "--client-name=Timbryx",
-        "--device",
-    ];
-    let mut out = Stream(
-        Command::new("pacat")
-            .args(args)
-            .arg(device)
-            .stdin(Stdio::piped())
-            .spawn()
-            .map_err(|e| e.to_string())?,
-    );
-    let mut input = Stream(
-        Command::new("parec")
-            .args(args)
-            .arg("timbryx.monitor")
-            .stdout(Stdio::piped())
-            .spawn()
-            .map_err(|e| e.to_string())?,
-    );
-    let mut engine = Engine::default();
-    let mut buf = [0; 2048];
-    let mut frames = [[0.; 2]; 256];
-    loop {
-        input
-            .0
-            .stdout
-            .as_mut()
-            .unwrap()
-            .read_exact(&mut buf)
-            .map_err(|e| e.to_string())?;
-        loop {
-            match rx.try_recv() {
-                Ok(s) => engine.configure(s),
-                Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                Err(_) => return Ok(()),
+    let objects: Vec<serde_json::Value> =
+        serde_json::from_slice(&dump.stdout).map_err(|e| e.to_string())?;
+    let mut list = Vec::new();
+    let mut default = None;
+    for item in &objects {
+        let props = &item["info"]["props"];
+        if item["type"] == "PipeWire:Interface:Node"
+            && props["media.class"] == "Audio/Sink"
+            && let Some(name) = props["node.name"].as_str()
+            && name != "timbryx"
+        {
+            list.push(name.to_owned())
+        }
+        if let Some(metadata) = item["metadata"].as_array() {
+            for entry in metadata {
+                if entry["key"] == "default.audio.sink" {
+                    default = entry["value"]["name"].as_str()
+                }
             }
         }
-        for (x, b) in frames.iter_mut().flatten().zip(buf.as_chunks::<4>().0) {
-            *x = f32::from_le_bytes(*b)
+    }
+    list.sort_by_key(|s| Some(s.as_str()) != default);
+    Ok(list)
+}
+#[cfg(target_os = "linux")]
+pub fn run(device: &str, rx: Receiver<Settings>, meter: Arc<AtomicU32>) -> Result<(), String> {
+    use std::ffi::{CString, c_char, c_void};
+    struct State {
+        engine: Engine,
+        rx: Receiver<Settings>,
+        meter: Arc<AtomicU32>,
+    }
+    unsafe extern "C" {
+        fn timbryx_run(
+            target: *const c_char,
+            user: *mut c_void,
+            process: extern "C" fn(*mut c_void, *mut f32, u32),
+            poll: extern "C" fn(*mut c_void) -> i32,
+        ) -> i32;
+    }
+    // The loop owns the State exclusively and dispatches synchronously until teardown.
+    extern "C" fn poll(ptr: *mut c_void) -> i32 {
+        let state = unsafe { &mut *ptr.cast::<State>() };
+        let mut last = None;
+        for _ in 0..32 {
+            match state.rx.try_recv() {
+                Ok(s) => last = Some(s),
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(_) => return 0,
+            }
         }
-        engine.process(&mut frames);
-        let mut peak = 0f32;
-        for (x, b) in frames.iter().flatten().zip(buf.as_chunks_mut::<4>().0) {
-            peak = peak.max(x.abs());
-            b.copy_from_slice(&x.to_le_bytes())
+        if let Some(s) = last {
+            state.engine.configure(s)
         }
-        meter.fetch_max(peak.to_bits(), Ordering::Relaxed);
-        out.0
-            .stdin
-            .as_mut()
-            .unwrap()
-            .write_all(&buf)
-            .map_err(|e| e.to_string())?;
+        1
+    }
+    extern "C" fn process(ptr: *mut c_void, data: *mut f32, n: u32) {
+        let state = unsafe { &mut *ptr.cast::<State>() };
+        // pw.c supplies n writable interleaved F32 stereo frames, offset zero.
+        let frames = unsafe { std::slice::from_raw_parts_mut(data.cast::<[f32; 2]>(), n as usize) };
+        state.engine.process(frames);
+        let peak = frames.iter().flatten().fold(0f32, |p, x| p.max(x.abs()));
+        state.meter.fetch_max(peak.to_bits(), Ordering::Relaxed);
+    }
+    use std::sync::mpsc;
+    if device == "timbryx" || device.is_empty() {
+        return Err("Invalid target".into());
+    }
+    let target = CString::new(device).map_err(|e| e.to_string())?;
+    let mut state = State {
+        engine: Engine::default(),
+        rx,
+        meter,
+    };
+    let r = unsafe { timbryx_run(target.as_ptr(), (&raw mut state).cast(), process, poll) };
+    if r < 0 {
+        Err(std::io::Error::from_raw_os_error(-r).to_string())
+    } else {
+        Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn enumerate_missing_command_error() {
-        assert!(pactl(&["invalid-timbryx-command"]).is_err())
-    }
+#[cfg(not(target_os = "linux"))]
+pub fn run(_: &str, _: Receiver<Settings>, _: Arc<AtomicU32>) -> Result<(), String> {
+    Err("Linux required".into())
 }
