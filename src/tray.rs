@@ -41,22 +41,12 @@ impl Tray for Icon {
         "timbryx".into()
     }
     fn title(&self) -> String {
-        "Timbryx".into()
+        "SoundVell".into()
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        let mut data = Vec::with_capacity(4096);
-        for y in 0..32i32 {
-            for x in 0..32i32 {
-                let bar = (x - 3) / 5;
-                let lit = (3..28).contains(&x)
-                    && (x - 3) % 5 < 4
-                    && (y - 16).abs() < [5, 9, 14, 9, 5][bar as usize];
-                data.extend_from_slice(if lit {
-                    &[255, 255, 52, 92]
-                } else {
-                    &[0, 0, 0, 0]
-                });
-            }
+        let mut data = crate::brand::rgba(32);
+        for pixel in data.as_chunks_mut::<4>().0 {
+            pixel.rotate_right(1);
         }
         vec![ksni::Icon {
             width: 32,
@@ -76,7 +66,7 @@ impl Tray for Icon {
     }
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         vec![
-            self.item("Show Timbryx", "Mostrar Timbryx", Event::Show),
+            self.item("Show SoundVell", "Mostrar SoundVell", Event::Show),
             if self.state.active {
                 self.item("Stop audio", "Detener audio", Event::Toggle)
             } else {

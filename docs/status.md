@@ -142,3 +142,7 @@ Se abrió Configuración, se seleccionó Aurora y se retiró el puntero con el a
 - Prueba comparativa privada a 48 kHz con un tono continuo y cambios de perfil en 10, 15 y 31 bandas: dev8 terminó con 20 errores de salida y el candidato terminó con 0; ambos registraron 528 000 tramas y ningún bloque completamente silencioso en las 1687 ventanas interiores medidas. El contador no acredita latencia acústica ni ausencia absoluta de microcortes.
 - El candidato en el escritorio real de Fedora 45 informó 0 errores de salida durante la primera muestra tras encenderlo. La ventana muestra el espectro hasta 30 Hz con señal y conserva el estado durante silencios de menos de 750 ms; un fallo real de enrutamiento sigue mostrándose por separado. 20 pruebas Rust y Clippy sin advertencias.
 - No se han probado todavía otros equipos, versiones antiguas de PipeWire ni Windows con este cambio. No se publicaron paquetes.
+
+### SoundVell · galería y nueva identidad
+
+José aprobó la galería con seis temas destacados y un editor separado. Se incorporaron 34 paletas con controles de contraste, vista previa y una ranura personal persistente. Las preferencias personalizadas anteriores se migran sin descartarlas. El nuevo nombre visible es SoundVell; el logotipo es una onda en forma de V. Los identificadores de configuración, servicio, ejecutable y nodos PipeWire se conservan por compatibilidad. 22 pruebas Rust y Clippy sin advertencias. Los paquetes publicados no se han modificado.

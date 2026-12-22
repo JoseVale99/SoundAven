@@ -16,6 +16,7 @@ fn eligible(stream: &Value, source: u64) -> Option<u64> {
     if stream["sink"].as_u64()? != source
         || name.starts_with("timbryx")
         || app.eq_ignore_ascii_case("timbryx")
+        || app.eq_ignore_ascii_case("soundvell")
         || !matches!(
             role,
             "" | "music" | "Music" | "movie" | "Movie" | "video" | "game" | "Game"

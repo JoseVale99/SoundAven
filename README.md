@@ -1,12 +1,17 @@
-# Timbryx
+# SoundVell
+
+![SoundVell logo](assets/timbryx.svg)
+
 
 **A stereo equalizer for Linux with native PipeWire routing, a Rust DSP engine and an Iced desktop interface.** Choose 10, 15 or 31 bands, shape the curve by dragging and save the entire setup under a name.
 
 [Guía en español](README.es.md) · [Appearance](docs/appearance.png) · [Validation log](docs/status.md)
 
-![Timbryx processing a test signal with a custom 31-band profile](docs/mixer.png)
+![SoundVell processing a test signal with a custom 31-band profile](docs/mixer.png)
 
 The mixer shows the Electronic preset converted to 31 bands, with a test signal on a private PipeWire server. Use the 10, 15 and 31 buttons to change resolution. The visualizer pauses while you select a preset or preview themes. Audio processing continues.
+
+> SoundVell was previously called Timbryx. The program, service and audio node identifiers still use `timbryx` so existing profiles and routes keep working.
 
 ## Run locally
 
@@ -16,13 +21,13 @@ Use a current stable Rust toolchain, Cargo, a C compiler, pkg-config and PipeWir
 cargo run --release --locked
 ```
 
-1. Turn the volume down. Select your physical output in Timbryx and click the round power button next to Settings.
+1. Turn the volume down. Select your physical output in SoundVell and click the round power button next to Settings.
 2. The mixer uses `pactl` (pulseaudio-utils) and pipewire-pulse to connect compatible players on that output at startup and when playback starts. Your system default stays unchanged. Disable automatic connection in Settings before starting the engine to route manually.
-3. Watch for **Processing audio** and a moving spectrum. If silent, select Timbryx in the player's output settings. Keep Timbryx's own playback on the physical output. Disable Bypass to hear changes.
+3. Watch for **Processing audio** and a moving spectrum. If silent, select SoundVell in the player's output settings. Keep SoundVell's own playback on the physical output. Disable Bypass to hear changes.
 
 ## Headphone switching
 
-While the engine runs, a newly connected sink identified as headphones takes priority. Disconnecting it can return sound to the originally selected speakers. Select headphones before starting if you want Timbryx to wait for them instead. The virtual input survives output changes. After a PipeWire restart the engine retries automatically, but applications may need routing back to Timbryx.
+While the engine runs, a newly connected sink identified as headphones takes priority. Disconnecting it can return sound to the originally selected speakers. Select headphones before starting if you want SoundVell to wait for them instead. The virtual input survives output changes. After a PipeWire restart the engine retries automatically, but applications may need routing back to SoundVell.
 
 Detection relies on node names, descriptions and form factors. Some models need manual selection. WirePlumber handles analog jack changes within a single node.
 
@@ -38,15 +43,15 @@ Drag a point up or down within ±12 dB. Right-click to zero it. Switching modes 
 
 - **Save preset** stores the band count, gains, preamp, parametric filter, five effects and bypass. Enter a new name to keep a variation. **Update preset** replaces the named custom entry. Factory names are reserved.
 - **Save session** writes the startup state without changing the library. **Restore** recalls that state. Saving a named preset also saves the session.
-- **Settings** offers 25 themes, background, text and accent colors, and English or Spanish. The title bar supports dragging and double-click maximization.
+- **Settings** offers 34 themes, six featured cards, a separate saved custom palette, background/text/accent colors, and English or Spanish. The title bar supports dragging and double-click maximization.
 
 Profiles, session and appearance live in presets-v1.json, profile-v1.json and appearance-v1.json under `$XDG_CONFIG_HOME/timbryx` or `~/.config/timbryx`. Existing ten-band arrays remain compatible.
 
 ## System tray
 
-With a StatusNotifierItem host such as KDE Plasma, **×** closes the mixer window while the audio engine keeps running. Click the tray icon or choose **Show Timbryx** to reopen it. The menu also starts or stops audio, toggles **Bypass** and offers **Quit** to stop the engine and exit. Restore the physical output before stopping or quitting. Save the session to preserve edits across process restarts.
+With a StatusNotifierItem host such as KDE Plasma, **×** closes the mixer window while the audio engine keeps running. Click the tray icon or choose **Show SoundVell** to reopen it. The menu also starts or stops audio, toggles **Bypass** and offers **Quit** to stop the engine and exit. Restore the physical output before stopping or quitting. Save the session to preserve edits across process restarts.
 
-Hover over **×** to check the current behavior. Without a tray, closing the window exits. If the tray host goes offline while the mixer is hidden, Timbryx requests a new window.
+Hover over **×** to check the current behavior. Without a tray, closing the window exits. If the tray host goes offline while the mixer is hidden, SoundVell requests a new window.
 
 ## Optional standalone service
 

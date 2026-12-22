@@ -40,7 +40,7 @@ echo "$dir $bus"
 script(){ busctl --user call org.kde.KWin /Scripting org.kde.kwin.Scripting "$@"; }
 act(){
 local name=timbryx-test-$pid-$1
-echo "for (const w of workspace.windowList()) { if(w.pid === $pid && w.caption === 'Timbryx') { $2 } }" > "$dir/$1.js"
+echo "for (const w of workspace.windowList()) { if(w.pid === $pid && w.caption === 'SoundVell') { $2 } }" > "$dir/$1.js"
 id=$(script loadScript ss "$dir/$1.js" "$name"|cut -d' ' -f2)
 busctl --user call org.kde.KWin /Scripting/Script$id org.kde.kwin.Script run || { script unloadScript s "$name"; exit 1; }
 sleep .7

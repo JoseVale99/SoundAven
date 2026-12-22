@@ -1,6 +1,6 @@
 use iced::{Color, Theme, widget::button};
 use serde::{Deserialize, Serialize};
-pub const STYLES: [(&str, [&str; 3]); 25] = [
+pub const STYLES: [(&str, [&str; 3]); 34] = [
     ("Pulso", ["#101014", "#F7F4FA", "#FF4165"]),
     ("Aurora", ["#08171C", "#E1FBF9", "#44E0C7"]),
     ("Índigo", ["#121327", "#F7F5FF", "#A19AFF"]),
@@ -26,6 +26,15 @@ pub const STYLES: [(&str, [&str; 3]); 25] = [
     ("Ártico", ["#F2F6FC", "#152441", "#1759CA"]),
     ("Rubí", ["#190F19", "#FFF0F5", "#FB6294"]),
     ("Grafito", ["#111214", "#F2F3F5", "#F3CE60"]),
+    ("Estudio", ["#202225", "#F3F0EA", "#E7B78B"]),
+    ("Medianoche", ["#151B2A", "#F0F2FA", "#A0B6F4"]),
+    ("Niebla", ["#E8EDF1", "#26343D", "#176B6A"]),
+    ("Ceniza", ["#18191C", "#F0F0F2", "#C5C9D7"]),
+    ("Prisma", ["#20192D", "#F8EEFF", "#D3A9FC"]),
+    ("Cobalto", ["#111D33", "#EAF2FF", "#79B9FA"]),
+    ("Seda", ["#FFF1E8", "#402D30", "#9D3F62"]),
+    ("Jade", ["#102622", "#EAF9F3", "#81DCC4"]),
+    ("Marfil", ["#F4F0E8", "#3C3830", "#835A22"]),
 ];
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Look {
@@ -33,6 +42,8 @@ pub struct Look {
     pub es: bool,
     #[serde(default)]
     pub manual: bool,
+    #[serde(default)]
+    pub personal: Option<[String; 3]>,
 }
 impl Default for Look {
     fn default() -> Self {
@@ -40,6 +51,7 @@ impl Default for Look {
             colors: STYLES[0].1.map(String::from),
             es: std::env::var("LANG").unwrap_or_default().starts_with("es"),
             manual: false,
+            personal: None,
         }
     }
 }
@@ -69,7 +81,7 @@ impl Look {
             return None;
         }
         Some(Theme::custom(
-            "Timbryx",
+            "SoundVell",
             iced::theme::Palette {
                 background,
                 text,
@@ -83,6 +95,17 @@ impl Look {
             .ok()
             .and_then(|v| serde_json::from_slice::<Self>(&v).ok())
             .filter(|l| l.theme().is_some())
+            .map(|mut l| {
+                // Preserve themes saved before the separate personal slot existed.
+                if l.personal.is_none()
+                    && !STYLES
+                        .iter()
+                        .any(|(_, colors)| l.colors.each_ref().map(String::as_str) == *colors)
+                {
+                    l.personal = Some(l.colors.clone());
+                }
+                l
+            })
             .unwrap_or_default()
     }
     pub fn save(&self) -> std::io::Result<()> {
@@ -117,6 +140,7 @@ mod tests {
                 colors: colors.map(String::from),
                 es: true,
                 manual: false,
+                personal: None,
             };
             assert!(look.theme().is_some());
             assert_eq!(

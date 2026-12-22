@@ -275,7 +275,8 @@ pub fn run(
         .write(true)
         .open(std::path::PathBuf::from(runtime).join("timbryx.lock"))
         .map_err(|e| e.to_string())?;
-    lock.try_lock().map_err(|_| "Timbryx is already running")?;
+    lock.try_lock()
+        .map_err(|_| "SoundVell is already running")?;
 
     let mut state = State {
         routes: Routes {

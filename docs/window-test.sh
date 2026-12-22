@@ -18,7 +18,7 @@ sleep .6
 target/debug/timbryx &
 pid=$!
 sleep 2
-win=$(xdotool search --pid "$pid" --name '^Timbryx$' | head -1)
+win=$(xdotool search --pid "$pid" --name '^SoundVell$' | head -1)
 press(){ xdotool mousemove --window "$win" "$1" 29; sleep .15; xdotool click 1; sleep .5; }
 geometry(){ xdotool getwindowgeometry "$win" | grep Geometry; }
 initial=$(geometry)

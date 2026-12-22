@@ -1,5 +1,5 @@
 [Unit]
-Description=Timbryx stereo audio processor
+Description=SoundVell stereo audio processor
 After=pipewire.service wireplumber.service
 Wants=pipewire.service
 
