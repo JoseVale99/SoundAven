@@ -41,6 +41,14 @@ jobs:
         working-directory: wdk-reference
         shell: pwsh
         run: |
+          # WDK NuGet restores tools outside the runner's preinstalled SDK path.
+          $tools = Get-ChildItem packages -Directory -Filter 'Microsoft.Windows.WDK.x64.*' |
+            Get-ChildItem -Recurse -File -Filter stampinf.exe
+          $stamp = $tools | Where-Object FullName -match '[\\/]x64[\\/]' | Select-Object -First 1
+          if (!$stamp) { $stamp = $tools | Where-Object FullName -match '[\\/]x86[\\/]' | Select-Object -First 1 }
+          if (!$stamp) { throw 'Pinned x64 WDK package does not contain a runnable stampinf.exe' }
+          $env:Path = "$($stamp.DirectoryName);$env:Path"
+          Write-Output "WDK tools: $($stamp.DirectoryName)"
           msbuild audio/simpleaudiosample/SimpleAudioSample.sln /m /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $sys = Get-ChildItem audio/simpleaudiosample -Recurse -Filter SoundAvenAudio.sys
