@@ -27,7 +27,7 @@ cargo run --release --locked
 
 ## Portable and automatic presets
 
-Use Import or Export next to the preset picker to share a versioned SoundAven JSON file. Imports validate every setting and use a new name if a preset already exists; they never apply automatically to your live mix. Choose a saved preset and use **Use profile for this output** to recall it when that device is routed again. Unsaved edits take precedence. The output dropdown can pin an available device while the engine runs, or choose Auto to follow the default routing policy. The spectrum indicates actual peak limiter intervention; reduce preamp if it appears repeatedly.
+Use Import or Export next to the preset picker to share a versioned SoundAven JSON file. Imports validate every setting and use a new name if a preset already exists; they never apply automatically to your live mix. Choose a saved preset and use **Use profile for this output** to recall it when that device is routed again. The explicitly remembered session takes precedence when starting the app. Pausing or restarting the engine on the same physical output preserves the current EQ. Automatic presets apply only to actual subsequent output changes, and unsaved edits take precedence. The output dropdown can pin an available device while the engine runs, or choose Auto to follow the default routing policy. The spectrum indicates actual peak limiter intervention; reduce preamp if it appears repeatedly.
 
 ## Headphone switching
 

@@ -58,6 +58,8 @@ struct App {
     startup_pending: bool,
     scan_error: Option<String>,
     routed: Option<String>,
+    last_routed: Option<String>,
+    restore_saved_on_first_route: bool,
     device_profiles: device_profiles::Bindings,
     device_profile_error: bool,
     route_events: Option<mpsc::Receiver<routing::Event>>,
@@ -281,9 +283,13 @@ impl App {
                 .err()
                 .unwrap_or_default();
             self.route_events = None;
-            self.routed = None;
+            // Preserve the actual physical output and current EQ across
+            // power toggles. A stopped engine has no active route, but this
+            // is not a real device change.
+            if let Some(output) = self.routed.take() {
+                self.device = Some(output);
+            }
             self.routed_devices.clear();
-            self.manual_output = None;
             self.peak = 0.;
             self.signal_seen = None;
             self.limit_seen = None;
@@ -373,11 +379,17 @@ impl App {
             return;
         }
         self.routed = next;
-        let Some(preset) = self
-            .routed
-            .as_ref()
-            .and_then(|key| self.device_profiles.get(key))
-        else {
+        let Some(output) = self.routed.as_ref() else {
+            // Audio graphs may temporarily report no output when idle.
+            // Don't forget the physical device or reapply its preset.
+            return;
+        };
+        let same_physical_output = self.last_routed.as_ref() == Some(output);
+        self.last_routed = Some(output.clone());
+        if std::mem::take(&mut self.restore_saved_on_first_route) || same_physical_output {
+            return;
+        }
+        let Some(preset) = self.device_profiles.get(output) else {
             return;
         };
         if self.s != self.saved_s {
@@ -631,7 +643,10 @@ impl App {
                     self.stop()
                 }
             }
-            Msg::Device(d) => self.device = Some(d),
+            Msg::Device(d) => {
+                self.manual_output = Some(d.clone());
+                self.device = Some(d);
+            }
             Msg::RouteDevice(d) => {
                 if let Some((tx, _)) = &self.worker {
                     tx.set_output(Some(d.name.clone()));
@@ -709,6 +724,10 @@ impl App {
                     self.update(Msg::Set(s));
                     self.saved_s = s;
                     self.session_s = s;
+                    // An explicitly remembered session always wins on
+                    // launch. Auto profiles are for subsequent real
+                    // output changes, not the first announcement.
+                    self.restore_saved_on_first_route = true;
                     self.selected = self
                         .bank
                         .iter()
@@ -738,6 +757,9 @@ impl App {
             return;
         }
         let (tx, rx) = audio::controls(self.s);
+        if let Some(output) = &self.manual_output {
+            tx.set_output(Some(output.clone()));
+        }
         let meter = self.meter.clone();
         self.status.clear();
         let (events, receiver) = mpsc::channel();
@@ -2247,6 +2269,43 @@ mod tests {
     }
 
     #[test]
+    fn remembered_eq_wins_over_association_on_start_and_power_cycles() {
+        let mut a = App::default();
+        a.bank = profiles::factory();
+        a.device_profiles = device_profiles::Bindings::from([
+            ("speakers".into(), "Flat".into()),
+            ("headphones".into(), "Music".into()),
+        ]);
+        let mut remembered = Settings::default();
+        remembered.gain = remembered.gain.resized(31);
+        remembered.gain[12] = 7;
+        remembered.fx = [18, 62, 35, 41, 26];
+        remembered.pre = -3;
+        a.s = remembered;
+        a.saved_s = remembered;
+        a.session_s = remembered;
+        a.restore_saved_on_first_route = true;
+        a.observe_routed_output(Some("speakers".into()));
+        assert_eq!(a.s, remembered);
+        a.observe_routed_output(None);
+        a.observe_routed_output(Some("speakers".into()));
+        assert_eq!(a.s, remembered);
+        a.manual_output = Some("speakers".into());
+        let (controls, _pending) = audio::controls(a.s);
+        a.worker = Some((controls, thread::spawn(|| Ok(()))));
+        a.stop();
+        assert_eq!(a.device.as_deref(), Some("speakers"));
+        assert_eq!(a.manual_output.as_deref(), Some("speakers"));
+        assert_eq!(a.routed, None);
+        a.observe_routed_output(Some("speakers".into()));
+        assert_eq!(a.s, remembered);
+        a.observe_routed_output(Some("headphones".into()));
+        assert_eq!(a.selected.as_deref(), Some("Music"));
+        a.observe_routed_output(Some("speakers".into()));
+        assert_eq!(a.selected.as_deref(), Some("Flat"));
+    }
+
+    #[test]
     fn startup_waits_for_a_real_output_and_only_consumes_once() {
         let mut app = App::default();
         app.startup_pending = true;
@@ -2317,6 +2376,14 @@ mod tests {
         assert_eq!(profiles::read().unwrap()["Mi música"], edited);
         assert_eq!(a.saved_s, edited);
         assert_eq!(a.session_s, edited);
+        let mut restarted = App::default();
+        restarted.bank = profiles::read().unwrap();
+        restarted.device_profiles =
+            device_profiles::Bindings::from([("speakers".into(), "Flat".into())]);
+        restarted.update(Msg::Load);
+        restarted.observe_routed_output(Some("speakers".into()));
+        assert_eq!(restarted.s, edited);
+        assert_eq!(restarted.selected.as_deref(), Some("Mi música"));
         assert!(!a.can_remember_session());
         assert!(!a.can_store_profile());
         assert!(profiles::save("Music", edited).is_err());

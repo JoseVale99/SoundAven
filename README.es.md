@@ -18,7 +18,7 @@ Comprueba que aparezca **Procesando audio** y que el espectro se mueva. Si indic
 
 ## Perfiles portátiles y por dispositivo
 
-Importa y exporta perfiles JSON de SoundAven desde el selector de perfiles. Se validan los ajustes y se genera otro nombre si ya existe; el perfil importado no altera el audio hasta seleccionarlo. Selecciona un perfil guardado y pulsa **Usar perfil en esta salida** para recuperarlo automáticamente al conectar el dispositivo. Los cambios sin guardar tienen prioridad. Elige cualquier salida disponible con el motor activo o usa Auto para volver a la selección automática. Si el limitador reduce picos, aparece un aviso; baja la preamplificación si persiste.
+Importa y exporta perfiles JSON de SoundAven desde el selector de perfiles. Se validan los ajustes y se genera otro nombre si ya existe; el perfil importado no altera el audio hasta seleccionarlo. Selecciona un perfil guardado y pulsa **Usar perfil en esta salida** para recuperarlo automáticamente al conectar el dispositivo. La sesión recordada tiene prioridad al abrir la app. Pausar o reactivar el motor en la misma salida física conserva el ecualizador actual. Los perfiles automáticos solo se aplican al cambiar realmente de salida y los cambios sin guardar tienen prioridad. Elige cualquier salida disponible con el motor activo o usa Auto para volver a la selección automática. Si el limitador reduce picos, aparece un aviso; baja la preamplificación si persiste.
 
 ## Conectar y desconectar audífonos
 
