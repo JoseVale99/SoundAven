@@ -214,7 +214,7 @@ impl canvas::Program<Msg> for Power {
 
 pub struct Spectrum(pub [f32; crate::spectrum::BANDS]);
 impl canvas::Program<Msg> for Spectrum {
-    type State = PlotCache<(iced::Color, [u32; crate::spectrum::BANDS * 4])>;
+    type State = PlotCache<(iced::Color, bool, [u32; crate::spectrum::BANDS * 4])>;
     fn draw(
         &self,
         state: &Self::State,
@@ -241,7 +241,10 @@ impl canvas::Program<Msg> for Spectrum {
                 .max(2.)
                 .round() as u32
         });
-        state.draw((accent, heights), r, b, |frame| {
+        let palette = theme.palette();
+        let orange = palette.primary == crate::brand::orange()
+            && palette.background == iced::color!(0x171614);
+        state.draw((accent, orange, heights), r, b, |frame| {
             let step = b.width / heights.len() as f32;
             let bars = Path::new(|path| {
                 for (i, height) in heights.iter().enumerate() {
@@ -252,7 +255,17 @@ impl canvas::Program<Msg> for Spectrum {
                     );
                 }
             });
-            frame.fill(&bars, accent);
+            if orange {
+                let gradient =
+                    canvas::gradient::Linear::new(Point::ORIGIN, Point::new(b.width, 0.))
+                        .add_stop(0., iced::color!(0xFF9047).scale_alpha(accent.a))
+                        .add_stop(0.45, accent)
+                        .add_stop(0.75, iced::color!(0xFF5021).scale_alpha(accent.a))
+                        .add_stop(1., iced::color!(0xFF9047).scale_alpha(accent.a));
+                frame.fill(&bars, gradient);
+            } else {
+                frame.fill(&bars, accent);
+            }
         })
     }
 }

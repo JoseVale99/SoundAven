@@ -25,7 +25,7 @@ Adjust the sound of your Linux desktop, save a profile for each output and switc
 | Equalizer | Edit 10, 15 or 31 bands and compare the result with Bypass. |
 | Monitoring | Watch the processed spectrum and see when the peak limiter engages. |
 | Profiles | Recall settings by output and share profiles as JSON. |
-| Appearance | Choose from [34 themes](docs/appearance.png) or create a custom palette. |
+| Appearance | Start with SoundAven in orange and graphite, choose from [35 themes](docs/appearance.png) or create a custom palette. |
 | Languages | Switch between English and Spanish in the desktop app and on the website. |
 
 ## Quick start
@@ -80,7 +80,7 @@ Drag a point up or down within ±12 dB. Right-click to zero it. Switching modes 
 
 - **Save as preset** stores the band count, gains, preamp, parametric filter, five effects and bypass. Enter a new name to keep a variation. **Update preset** replaces the named custom entry. Factory names are reserved.
 - **Remember on launch** writes the startup state without changing the library. **Undo changes** returns to the last selected or saved settings. Saving a named preset also saves the session. The status line indicates unsaved changes and unavailable actions are disabled. Search the preset selector by name; personal presets appear first with a star.
-- **Settings** offers 34 themes, six featured cards, a separate saved custom palette, background/text/accent colors, and English or Spanish. The title bar supports dragging and double-click maximization.
+- **Settings** offers 35 themes, six featured cards, a separate saved custom palette, background/text/accent colors, and English or Spanish. The title bar supports dragging and double-click maximization.
 
 Profiles, session and appearance live in presets-v1.json, profile-v1.json and appearance-v1.json under `$XDG_CONFIG_HOME/timbryx` or `~/.config/timbryx`. Existing ten-band arrays remain compatible.
 

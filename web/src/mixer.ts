@@ -3,19 +3,25 @@ import { t } from "./preferences";
 export const preview = document.querySelector<HTMLCanvasElement>("#preview")!;
 const ctx = preview.getContext("2d")!;
 // Keep the desktop coordinates while sizing the buffer to the displayed pixels.
+let spectrum: CanvasGradient;
 export function resizeMixer(width: number, time: number) {
   const pixels = Math.min(2000, Math.ceil(width * devicePixelRatio));
   if (!pixels || preview.width === pixels) return;
   preview.width = pixels;
   preview.height = Math.round(pixels * 0.7);
   ctx.setTransform(pixels / 1000, 0, 0, preview.height / 700, 0, 0);
+  spectrum = ctx.createLinearGradient(34, 0, 966, 0);
+  spectrum.addColorStop(0, "#ff9047");
+  spectrum.addColorStop(0.45, accent);
+  spectrum.addColorStop(0.75, "#ff5021");
+  spectrum.addColorStop(1, "#ff9047");
   drawMixer(time);
 }
-const accent = "#a7b8f7",
-  text = "#eef0fb",
-  surface = "#202534",
-  bg = "#171c2b",
-  control = "#283353";
+const accent = "#ff6633",
+  text = "#faf9f5",
+  surface = "#232220",
+  bg = "#171614",
+  control = "#34312e";
 
 function box(
   x: number,
@@ -69,7 +75,7 @@ function dot(x: number, y: number, r: number, color: string) {
   ctx.fill();
 }
 function slider(x: number, y: number, width: number, fraction: number) {
-  box(x, y - 1, width, 2, "#394465");
+  box(x, y - 1, width, 2, "#524d47");
   box(x, y - 1, width * fraction, 2, accent);
   dot(x + width * fraction, y, 6, accent);
   dot(x + width * fraction, y, 3, bg);
@@ -92,12 +98,12 @@ const frequencies = [
 export function drawMixer(time: number) {
   box(0, 0, 1000, 700, bg, 0);
   label("×     −     □", 25, 32, 17);
-  box(116, 20, 1, 24, "#394465");
+  box(116, 20, 1, 24, "#524d47");
   label("SoundAven", 165, 32, 19);
   dot(865, 32, 20, accent);
   label("⏻", 865, 32, 23, bg, "center");
   chip(t("Ajustes", "Settings"), 897, 14, 89);
-  box(0, 64, 1000, 1, "#394465");
+  box(0, 64, 1000, 1, "#524d47");
   box(16, 96, 315, 44, control);
   label("☆  " + "Natural", 32, 118);
   label("▾", 308, 118, 13, accent);
@@ -129,7 +135,7 @@ export function drawMixer(time: number) {
     [228, 308, 756, 253],
     [16, 572, 968, 40],
   ]) {
-    box(x, y, w, h, surface, 12, "#303545");
+    box(x, y, w, h, surface, 12, "#363431");
   }
   label(t("ESPECTRO", "SPECTRUM"), 32, 190, 12);
   const effects = [
@@ -155,19 +161,19 @@ export function drawMixer(time: number) {
   label("Pre  -9 dB", 713, 334, 14);
   slider(790, 334, 104, 0.18);
   chip(t("Reiniciar", "Reset"), 901, 318, 75, 32);
-  box(242, 452, 728, 1, "#394052");
+  box(242, 452, 728, 1, "#3c3935");
   const points = gains.map((gain, i) => ({
     x: 278 + i * 72.8,
     y: 452 - gain * 5.6,
   }));
   points.forEach(({ x }, i) => {
-    box(x, 379, 1, 152, "#394052");
+    box(x, 379, 1, 152, "#3c3935");
     label(frequencies[i], x, 532, 12, text, "center");
   });
   ctx.beginPath();
   points.forEach(({ x, y }) => ctx.lineTo(x, y));
   for (const [width, color] of [
-    [10, "#a7b8f71a"],
+    [10, "#ff66331a"],
     [2, accent],
   ] as const) {
     ctx.strokeStyle = color;
@@ -175,7 +181,7 @@ export function drawMixer(time: number) {
     ctx.stroke();
   }
   points.forEach(({ x, y }, i) => {
-    dot(x, y, 11, "#a7b8f720");
+    dot(x, y, 11, "#ff663320");
     dot(x, y, 6, accent);
     dot(x, y, 3, bg);
     label((gains[i] >= 0 ? "+" : "") + gains[i], x, y - 16, 12, text, "center");
@@ -186,7 +192,7 @@ export function drawMixer(time: number) {
   slider(470, 592, 213, 0.32);
   label("-4 dB", 700, 592);
   slider(750, 592, 218, 0.36);
-  box(16, 623, 450, 40, bg, 4, "#394465");
+  box(16, 623, 450, 40, bg, 4, "#524d47");
   label("Natural", 28, 643);
   chip(t("Actualizar perfil", "Update preset"), 475, 626, 134, 34, false, 13);
   chip(
@@ -205,7 +211,7 @@ export function drawMixer(time: number) {
     16,
     681,
     12,
-    "#b4b8c9",
+    "#c2bdb6",
   );
   drawSpectrum(time);
 }
@@ -235,7 +241,7 @@ export function drawSpectrum(time: number) {
     text,
     "right",
   );
-  ctx.fillStyle = accent;
+  ctx.fillStyle = spectrum;
   for (let i = 0; i < 96; i++) {
     const x = i / 95;
     const energy =

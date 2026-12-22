@@ -32,7 +32,7 @@ La detección usa nombre, descripción y tipo publicados por PipeWire. Algunos d
 
 ## Personalización
 
-Configuración ofrece 34 temas con seis destacados, una galería completa y un editor separado para guardar tu propia paleta de fondo, texto y acento. Guarda los cambios o cancela la vista previa. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --release --locked -- --settings`.
+El tema predeterminado de SoundAven combina naranja y grafito. Configuración ofrece 35 temas con seis destacados, una galería completa y un editor separado para guardar tu propia paleta de fondo, texto y acento. Guarda los cambios o cancela la vista previa. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --release --locked -- --settings`.
 
 Haz clic derecho en una banda o pulsa el porcentaje de un efecto para llevarlo a cero. La casilla de efecto recupera su última intensidad durante la sesión. **Recordar al iniciar** escribe los ajustes que se recuperan al abrir SoundAven en $XDG_CONFIG_HOME/timbryx/profile-v1.json (por defecto ~/.config/timbryx). **Deshacer cambios** vuelve a los últimos ajustes seleccionados o guardados.
 

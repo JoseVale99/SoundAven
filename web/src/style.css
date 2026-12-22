@@ -96,7 +96,7 @@ header {
 .brand svg {
   width: 35px;
   height: 35px;
-  color: #a7b8f7;
+  color: var(--orange);
 }
 nav {
   gap: 36px;
@@ -280,8 +280,8 @@ footer,
   border-top: 1px solid var(--line);
   padding: 24px 0;
 }
-b {
-  color: var(--accent);
+.columns b {
+  color: var(--orange);
   font-size: 14px;
 }
 h3,
@@ -408,7 +408,7 @@ form button {
   width: 2.4%;
   height: auto;
   aspect-ratio: 1;
-  color: #a7b8f7;
+  color: #ff6633;
   transform: translateY(-50%) scaleY(var(--pulse, 1));
 }
 #files h3 {
