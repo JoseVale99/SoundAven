@@ -80,7 +80,8 @@ struct App {
     all_themes: bool,
     menu_open: bool,
     theme: std::cell::OnceCell<Theme>,
-    names: std::cell::OnceCell<combo_box::State<ProfileChoice>>,
+    names: std::cell::OnceCell<Vec<ProfileChoice>>,
+    profile_picker: Option<String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProfileChoice {
@@ -115,6 +116,19 @@ fn profile_choices(bank: &profiles::Bank) -> Vec<ProfileChoice> {
     entries
 }
 
+fn matching_profiles<'a>(entries: &'a [ProfileChoice], query: &str) -> Vec<&'a ProfileChoice> {
+    let query = query.to_lowercase();
+    entries
+        .iter()
+        .filter(|entry| {
+            let name = entry.name.to_lowercase();
+            query.split_whitespace().all(|part| name.contains(part))
+        })
+        .collect()
+}
+
+const PROFILE_SEARCH_ID: &str = "soundaven-profile-search";
+
 #[derive(Debug, Clone)]
 enum Msg {
     Tray(tray::Event),
@@ -124,6 +138,11 @@ enum Msg {
     CloseChoice(CloseChoice),
     Name(String),
     Select(String),
+    OpenProfilePicker,
+    CloseProfilePicker,
+    ProfileSearch(String),
+    ProfileSearchSubmit,
+    ChooseProfile(String),
     Menu(bool),
     Bands(usize),
     Store,
@@ -288,6 +307,7 @@ impl App {
             && !self.minimized
             && self.draft.is_none()
             && !self.menu_open
+            && self.profile_picker.is_none()
             && self.pending_close.is_none()
     }
     fn device_profiles_path() -> std::path::PathBuf {
@@ -395,6 +415,30 @@ impl App {
             Msg::Resized(height) => self.height = height,
             Msg::Name(v) => self.name = v.chars().take(48).collect(),
             Msg::Menu(open) => self.menu_open = open,
+            Msg::OpenProfilePicker => {
+                self.menu_open = false;
+                self.profile_picker = Some(String::new());
+            }
+            Msg::CloseProfilePicker => self.profile_picker = None,
+            Msg::ProfileSearch(query) => {
+                if let Some(current) = &mut self.profile_picker {
+                    *current = query.chars().take(100).collect();
+                }
+            }
+            Msg::ProfileSearchSubmit => {
+                if let Some(query) = &self.profile_picker {
+                    let choices = self.names.get_or_init(|| profile_choices(&self.bank));
+                    let matches = matching_profiles(choices, query);
+                    if matches.len() == 1 {
+                        let name = matches[0].name.clone();
+                        self.update(Msg::ChooseProfile(name));
+                    }
+                }
+            }
+            Msg::ChooseProfile(name) => {
+                self.profile_picker = None;
+                self.update(Msg::Select(name));
+            }
             Msg::Bands(n) => {
                 if matches!(n, 10 | 15 | 31) && self.s.gain.len() != n {
                     self.update(Msg::Set(Settings {
@@ -729,6 +773,7 @@ impl App {
         }
     }
     fn request_close(&mut self, intent: CloseIntent) -> Task<Msg> {
+        self.profile_picker = None;
         if self.pending_close.is_some() {
             return Task::none();
         }
@@ -852,6 +897,11 @@ impl App {
         }
         let before = self.tray_state();
         match m {
+            Msg::OpenProfilePicker if !self.profile_dialog && self.draft.is_none() => {
+                self.update(Msg::OpenProfilePicker);
+                return iced::widget::operation::focus(PROFILE_SEARCH_ID);
+            }
+            Msg::OpenProfilePicker => return Task::none(),
             Msg::ImportProfile | Msg::ExportProfile if !self.profile_dialog => {
                 self.profile_dialog = true;
                 let importing = matches!(m, Msg::ImportProfile);
@@ -1115,9 +1165,117 @@ impl App {
                 )
             ]
             .into()
+        } else if let Some(query) = &self.profile_picker {
+            // The renderer's transient dropdown damage tracking can leave
+            // rows behind when filtering. Use a fixed-size, opaque panel;
+            // results change inside a scroll viewport, not an overlay menu.
+            stack![
+                base,
+                opaque(
+                    container(self.profile_picker_view(query))
+                        .center(Fill)
+                        .style(|_| container::background(iced::Color::BLACK.scale_alpha(0.60)))
+                )
+            ]
+            .into()
         } else {
             base
         }
+    }
+
+    fn profile_picker_view(&self, query: &str) -> Element<'_, Msg> {
+        let t = |en, es| if self.look.es { es } else { en };
+        let choices = self.names.get_or_init(|| profile_choices(&self.bank));
+        let matches = matching_profiles(choices, query);
+        let count = matches.len();
+        let mut results = Column::new().spacing(4);
+        let mut category = None;
+        for entry in matches {
+            if category != Some(entry.personal) {
+                category = Some(entry.personal);
+                results = results.push(
+                    container(
+                        text(if entry.personal {
+                            t("YOUR PRESETS", "TUS PERFILES")
+                        } else {
+                            t("INCLUDED PRESETS", "PERFILES INCLUIDOS")
+                        })
+                        .size(11)
+                        .color(self.palette().text.scale_alpha(0.72)),
+                    )
+                    .padding([8, 6]),
+                );
+            }
+            let selected = self.selected.as_deref() == Some(entry.name.as_str())
+                && self.bank.get(&entry.name) == Some(&self.s);
+            results = results.push(
+                button(
+                    row![
+                        text(entry.to_string()).size(15).width(Fill),
+                        text(if selected { "✓" } else { "" }).size(15)
+                    ]
+                    .align_y(Center)
+                    .spacing(8),
+                )
+                .width(Fill)
+                .padding([9, 10])
+                .style(if selected { action } else { soft })
+                .on_press(Msg::ChooseProfile(entry.name.clone())),
+            );
+        }
+        if count == 0 {
+            results = results.push(
+                container(text(t("No matching presets", "No hay perfiles que coincidan")).size(14))
+                    .padding(14),
+            );
+        }
+        container(
+            column![
+                row![
+                    text(t("Choose a preset", "Elegir perfil"))
+                        .size(21)
+                        .width(Fill),
+                    button(text("×").size(20))
+                        .style(soft)
+                        .padding([3, 12])
+                        .on_press(Msg::CloseProfilePicker)
+                ]
+                .align_y(Center),
+                text_input(t("Search by name…", "Buscar por nombre…"), query)
+                    .id(PROFILE_SEARCH_ID)
+                    .padding(11)
+                    .size(16)
+                    .on_input(Msg::ProfileSearch)
+                    .on_submit(Msg::ProfileSearchSubmit),
+                text(format!("{}: {count}", t("Results", "Resultados")))
+                    .size(12)
+                    .color(self.palette().text.scale_alpha(0.75)),
+                scrollable(results)
+                    .height(iced::Length::Fixed(300.))
+                    .width(Fill),
+                row![
+                    text(t("★ Personal presets", "★ Perfiles personales"))
+                        .size(12)
+                        .width(Fill),
+                    button(t("Cancel", "Cancelar"))
+                        .style(soft)
+                        .on_press(Msg::CloseProfilePicker)
+                ]
+                .align_y(Center)
+            ]
+            .spacing(10),
+        )
+        .width(460)
+        .padding(18)
+        .style(|theme| container::Style {
+            background: Some(theme.palette().background.into()),
+            border: iced::Border::default()
+                .rounded(14)
+                .width(1.)
+                .color(theme.palette().text.scale_alpha(0.24)),
+            ..Default::default()
+        })
+        .into()
     }
     fn palette(&self) -> iced::theme::Palette {
         self.theme().palette()
@@ -1543,14 +1701,10 @@ impl App {
         } else {
             t("✓ No unsaved changes", "✓ Sin cambios pendientes")
         };
-        let choices = self
-            .names
-            .get_or_init(|| combo_box::State::new(profile_choices(&self.bank)));
         let selected = self
             .selected
-            .as_ref()
-            .filter(|k| self.bank.get(*k) == Some(&s))
-            .and_then(|name| choices.options().iter().find(|entry| &entry.name == name));
+            .as_deref()
+            .filter(|name| self.bank.get(*name) == Some(&s));
         let panel = |t: &Theme| container::Style {
             background: Some(
                 if t.extended_palette().is_dark {
@@ -1584,38 +1738,18 @@ impl App {
         }
         column![
             row![
-                container(tooltip(
-                    combo_box(
-                        choices,
-                        t("Search presets…", "Buscar perfiles…"),
-                        selected,
-                        |entry| Msg::Select(entry.name)
-                    )
-                    .size(15)
+                container(button(row![
+                    text("⌕").size(19).color(self.palette().primary),
+                    text(selected.map(|name| {
+                        if profiles::is_factory(name) { name.to_owned() } else { format!("★ {name}") }
+                    }).unwrap_or_else(|| t("Search presets…", "Buscar perfiles…").to_owned()))
+                        .size(15).width(Fill),
+                    text("▾").color(self.palette().primary).size(15)
+                ].align_y(Center).spacing(8))
+                    .width(Fill)
                     .padding(10)
-                    .icon(text_input::Icon {
-                        font: iced::Font::DEFAULT,
-                        code_point: '⌕',
-                        size: Some(iced::Pixels(17.)),
-                        spacing: 6.,
-                        side: text_input::Side::Left,
-                    })
-                    .input_style(|theme, status| {
-                        let mut style = text_input::default(theme, status);
-                        style.border.radius = 8.into();
-                        style.icon = theme.palette().primary;
-                        style
-                    })
-                    .menu_height(iced::Length::Fixed(300.))
-                    .on_open(Msg::Menu(true))
-                    .on_close(Msg::Menu(false))
-                    .width(Fill),
-                    text(t(
-                        "Search by name · ★ Your own presets",
-                        "Busca por nombre · ★ Tus perfiles personales"
-                    )).size(12),
-                    tooltip::Position::Bottom
-                ).style(container::rounded_box))
+                    .style(soft)
+                    .on_press(Msg::OpenProfilePicker))
                 .width(iced::Length::FillPortion(2)),
                 button(t("Import", "Importar"))
                     .style(soft)
@@ -1886,6 +2020,7 @@ fn main() -> iced::Result {
                 && !app.minimized
                 && app.draft.is_none()
                 && !app.menu_open
+                && app.profile_picker.is_none()
             {
                 iced::time::every(Duration::from_secs(3)).map(|_| Msg::Scan)
             } else {
@@ -1997,6 +2132,27 @@ mod tests {
         assert!(entries[50..].iter().all(|entry| !entry.personal));
         assert!(entries.iter().any(|e| e.name == "Electronic"));
         assert_eq!(entries[0].to_string(), "★ Personal Mix 00");
+        assert_eq!(matching_profiles(&entries, "eLECTR")[0].name, "Electronic");
+        assert_eq!(
+            matching_profiles(&entries, "MIX 42")[0].name,
+            "Personal Mix 42"
+        );
+        assert!(matching_profiles(&entries, "not present").is_empty());
+        let mut app = App::default();
+        app.bank = bank;
+        let initial = app.s;
+        app.update(Msg::OpenProfilePicker);
+        app.update(Msg::ProfileSearch("electr".into()));
+        assert_eq!(app.s, initial);
+        app.update(Msg::ProfileSearchSubmit);
+        assert_eq!(app.selected.as_deref(), Some("Electronic"));
+        assert!(app.profile_picker.is_none());
+        app.update(Msg::OpenProfilePicker);
+        app.update(Msg::ProfileSearch("personal mix".into()));
+        app.update(Msg::ProfileSearchSubmit);
+        assert!(app.profile_picker.is_some());
+        app.update(Msg::CloseProfilePicker);
+        assert!(app.profile_picker.is_none());
     }
 
     #[test]
