@@ -1,7 +1,12 @@
 // Only the interactive mixer adopts playback. The service and probes leave
 // the desktop policy alone. Never change the user's default output.
 use serde_json::Value;
-use std::{collections::HashSet, process::Command, sync::mpsc, time::Duration};
+use std::{
+    collections::HashSet,
+    process::Command,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 pub enum Event {
     Output(Option<String>),
@@ -53,47 +58,82 @@ fn connect(device: &str, seen: &mut HashSet<u64>) -> Option<()> {
     }
     let streams: Vec<Value> =
         serde_json::from_str(&query(&["-f", "json", "list", "sink-inputs"])?).ok()?;
-    // Respect streams the user has moved back out of Timbryx.
-    let mut present = HashSet::new();
+    let present: HashSet<_> = streams.iter().filter_map(|s| s["index"].as_u64()).collect();
+    seen.retain(|index| present.contains(index));
+    let mut complete = true;
     for stream in &streams {
-        if let Some(index) = stream["index"].as_u64() {
-            present.insert(index);
-        }
-        if let Some(index) = eligible(stream, source)
+        if let Some(index) = eligible(stream, target) {
+            // Already routed. Respect an intentional later move once the
+            // initial WirePlumber reconciliation has finished.
+            seen.insert(index);
+        } else if let Some(index) = eligible(stream, source)
             && !seen.contains(&index)
         {
-            query(&["move-sink-input", &index.to_string(), &target.to_string()])?;
+            if query(&["move-sink-input", &index.to_string(), &target.to_string()]).is_some() {
+                seen.insert(index);
+            } else {
+                // The stream can appear in the registry before Pulse has
+                // finished publishing it. Failed moves must remain retryable.
+                complete = false;
+            }
         }
     }
-    *seen = present;
-    Some(())
+    complete.then_some(())
 }
 
-// Registry events may arrive before pipewire-pulse publishes a stream.
-// Coalesce bursts and do all subprocess work outside both audio callbacks.
+// PipeWire may announce its virtual sink before Pulse and WirePlumber have
+// finished restoring existing playback streams. Reconcile for a short,
+// bounded startup window; then respect intentional manual moves. New
+// player events get a small retry burst too. No continuous polling.
 pub fn start(events: mpsc::Sender<Event>) -> mpsc::Sender<Option<String>> {
     let (tx, rx) = mpsc::channel::<Option<String>>();
     std::thread::spawn(move || {
         let mut seen = HashSet::new();
         let mut previous = None;
-        while let Ok(mut device) = rx.recv() {
-            std::thread::sleep(Duration::from_millis(220));
+        let mut startup_until = Instant::now();
+        let mut pending = None;
+        loop {
+            let mut device = match pending.take().or_else(|| rx.recv().ok()) {
+                Some(device) => device,
+                None => return,
+            };
+            // Coalesce a burst, and stop immediately if the audio engine
+            // is disabled before we can act.
             loop {
-                match rx.try_recv() {
+                match rx.recv_timeout(Duration::from_millis(150)) {
                     Ok(newest) => device = newest,
-                    Err(mpsc::TryRecvError::Disconnected) => return,
-                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(mpsc::RecvTimeoutError::Timeout) => break,
                 }
             }
             if previous != device {
                 seen.clear();
+                startup_until = Instant::now() + Duration::from_secs(2);
                 previous = device.clone();
             }
-            if let Some(device) = device
-                && connect(&device, &mut seen).is_none()
-                && events.send(Event::Manual).is_err()
-            {
-                break;
+            let Some(device) = device else { continue };
+            let mut success = false;
+            for (attempt, wait) in [250, 350, 500, 650, 0].into_iter().enumerate() {
+                if Instant::now() < startup_until {
+                    // Initial fallback/migration may move the same stream
+                    // back to the physical sink even after a successful move.
+                    seen.clear();
+                }
+                success = connect(&device, &mut seen).is_some();
+                if wait == 0 || (attempt >= 1 && Instant::now() >= startup_until && success) {
+                    break;
+                }
+                match rx.recv_timeout(Duration::from_millis(wait)) {
+                    Ok(next) => {
+                        pending = Some(next);
+                        break;
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                }
+            }
+            if pending.is_none() && !success && events.send(Event::Manual).is_err() {
+                return;
             }
         }
     });
