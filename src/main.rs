@@ -2,6 +2,13 @@ mod brand;
 mod device_profiles;
 mod plot;
 mod profiles;
+#[cfg(target_os = "linux")]
+mod tray;
+#[cfg(target_os = "windows")]
+#[path = "tray_windows.rs"]
+mod tray;
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
+#[path = "tray_fallback.rs"]
 mod tray;
 use iced::{Center, Task, window};
 #[derive(Clone, Copy, Debug)]
@@ -67,6 +74,7 @@ struct App {
     manual_output: Option<String>,
     device: Option<String>,
     worker: Option<Worker>,
+    effects_off: bool,
     meter: Arc<spectrum::Meter>,
     cursor: usize,
     bands: [f32; spectrum::BANDS],
@@ -238,7 +246,12 @@ fn path() -> std::path::PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(Into::into)
         .unwrap_or_else(|| {
-            std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".config")
+            if cfg!(target_os = "windows") {
+                std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default())
+            } else {
+                std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
+                    .join(".config")
+            }
         })
         .join("timbryx/profile-v1.json")
 }
@@ -274,7 +287,19 @@ impl App {
             .map(|(k, _)| k.clone());
         a
     }
+    fn effects_active(&self) -> bool {
+        self.worker.is_some() && !self.effects_off
+    }
+
+    fn processing_settings(&self) -> Settings {
+        Settings {
+            bypass: self.effects_off || self.s.bypass,
+            ..self.s
+        }
+    }
+
     fn stop(&mut self) {
+        self.effects_off = false;
         if let Some((tx, h)) = self.worker.take() {
             drop(tx);
             self.status = h
@@ -590,6 +615,15 @@ impl App {
                         match event {
                             routing::Event::Output(next) => routed_output = Some(next),
                             routing::Event::Devices(devices) => self.routed_devices = devices,
+                            #[cfg(target_os = "windows")]
+                            routing::Event::WindowsSource(source) => {
+                                self.status = if self.look.es {
+                                    format!("Vista previa: selecciona {source} en el reproductor")
+                                } else {
+                                    format!("Preview: select {source} in your player")
+                                };
+                            }
+                            #[cfg(target_os = "linux")]
                             routing::Event::Manual => {
                                 self.status = if self.look.es {
                                     "Elige SoundAven como salida del reproductor"
@@ -686,8 +720,12 @@ impl App {
             }
             Msg::Toggle => {
                 self.startup_pending = false;
-                if self.worker.is_some() {
-                    self.stop()
+                if let Some((tx, _)) = &self.worker {
+                    // A power toggle is a dry/wet transition, not a graph
+                    // teardown. The player remains on the same audio endpoint.
+                    self.effects_off = !self.effects_off;
+                    tx.set(self.processing_settings());
+                    self.limit_seen = None;
                 } else if let Some(d) = self.device.clone() {
                     self.start_audio(d);
                 }
@@ -702,7 +740,7 @@ impl App {
                 self.s = s;
                 self.status.clear();
                 if let Some((tx, _)) = &self.worker {
-                    tx.set(s);
+                    tx.set(self.processing_settings());
                 }
             }
             Msg::Save => {
@@ -756,7 +794,8 @@ impl App {
         if self.worker.is_some() {
             return;
         }
-        let (tx, rx) = audio::controls(self.s);
+        self.effects_off = false;
+        let (tx, rx) = audio::controls(self.processing_settings());
         if let Some(output) = &self.manual_output {
             tx.set_output(Some(output.clone()));
         }
@@ -877,7 +916,7 @@ impl App {
     fn tray_state(&self) -> tray::State {
         tray::State {
             es: self.look.es,
-            active: self.worker.is_some(),
+            active: self.effects_active(),
             bypass: self.s.bypass,
         }
     }
@@ -918,6 +957,7 @@ impl App {
             return Task::none();
         }
         let before = self.tray_state();
+        let had_worker = self.worker.is_some();
         match m {
             Msg::OpenProfilePicker if !self.profile_dialog && self.draft.is_none() => {
                 self.update(Msg::OpenProfilePicker);
@@ -1021,7 +1061,7 @@ impl App {
         {
             let _ = tx.unbounded_send(state);
         }
-        if self.window.is_none() && before.active && !state.active && !self.status.is_empty() {
+        if self.window.is_none() && had_worker && self.worker.is_none() && !self.status.is_empty() {
             return self.show();
         }
 
@@ -1034,7 +1074,7 @@ impl App {
                 .style(button::text)
                 .on_press(Msg::Window(w))
         };
-        let active = self.worker.is_some();
+        let active = self.effects_active();
         let power = button(canvas(plot::Power(active)).width(24).height(24))
             .padding(8)
             .style(move |t: &Theme, status| {
@@ -1051,7 +1091,8 @@ impl App {
                 style
             })
             .on_press_maybe(
-                (active || self.device.is_some() || self.startup_pending).then_some(Msg::Toggle),
+                (self.worker.is_some() || self.device.is_some() || self.startup_pending)
+                    .then_some(Msg::Toggle),
             );
         let bar = row![
             tooltip(
@@ -1085,10 +1126,10 @@ impl App {
             tooltip(
                 power,
                 text(match (self.look.es, active) {
-                    (true, true) => "Detener audio",
-                    (true, false) => "Iniciar audio",
-                    (false, true) => "Stop audio",
-                    (false, false) => "Start audio",
+                    (true, true) => "Desactivar efectos (mantener audio)",
+                    (true, false) => "Activar efectos",
+                    (false, true) => "Disable effects (keep audio playing)",
+                    (false, false) => "Enable effects",
                 })
                 .size(13),
                 tooltip::Position::Left
@@ -1596,7 +1637,12 @@ impl App {
                 ]
                 .spacing(6)
                 .align_y(Center),
-                text(if s.bypass {
+                text(if self.effects_off {
+                    t(
+                        "Effects off · original audio",
+                        "Efectos apagados · audio original",
+                    )
+                } else if s.bypass {
                     t("Bypass · original audio", "Bypass · audio original")
                 } else if self.signal_seen.is_some() {
                     t("Processing audio", "Procesando audio")
@@ -1795,7 +1841,7 @@ impl App {
                 column![
                     row![
                         text(t("SPECTRUM", "ESPECTRO")).size(12).width(Fill),
-                        (active && self.limit_seen.is_some()).then(|| {
+                        (self.effects_active() && self.limit_seen.is_some()).then(|| {
                             tooltip(
                                 text(t("Limiter active", "Limitador activo")).size(12)
                                     .style(|theme: &Theme| iced::widget::text::Style {
@@ -2008,6 +2054,21 @@ fn main() -> iced::Result {
             if let Err(e) = service::serve(args.next()) {
                 eprintln!("{e}");
                 std::process::exit(1)
+            }
+            return Ok(());
+        }
+        #[cfg(target_os = "windows")]
+        Some("--windows-endpoints") => {
+            match audio::endpoint_report() {
+                Ok(list) => {
+                    for e in list {
+                        println!("{e}");
+                    }
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    std::process::exit(1);
+                }
             }
             return Ok(());
         }
@@ -2252,7 +2313,10 @@ mod tests {
         assert_eq!(a.routed.as_deref(), Some("speakers"));
         assert_eq!(a.s.pre, -10);
         assert_ne!(a.s, a.saved_s);
-        assert!(a.status.contains("unsaved"));
+        assert!(
+            a.status
+                .contains(if a.look.es { "sin guardar" } else { "unsaved" })
+        );
         a.update(Msg::Select("Rock".into()));
         tx.send(routing::Event::Output(Some("speakers".into())))
             .unwrap();
@@ -2323,6 +2387,40 @@ mod tests {
         assert_eq!(app.take_startup_device(), None);
         app.update(Msg::Outputs(Ok(vec!["another".into()])));
         assert_eq!(app.take_startup_device(), None);
+    }
+    #[test]
+    fn power_button_passes_dry_audio_without_restarting_or_changing_profile() {
+        let mut app = App::default();
+        app.s.pre = -6;
+        app.saved_s = app.s;
+        app.session_s = app.s;
+        app.routed = Some("physical".into());
+        let (controls, mut pending) = audio::controls(app.s);
+        app.worker = Some((controls, thread::spawn(|| Ok(()))));
+        let worker = app.worker.as_ref().unwrap().1.thread().id();
+        assert!(!pending.take().unwrap().unwrap().bypass);
+        app.update(Msg::Toggle);
+        assert!(!app.effects_active());
+        assert!(pending.take().unwrap().unwrap().bypass);
+        assert!(!app.has_audio_edits());
+        assert_eq!(app.routed.as_deref(), Some("physical"));
+        assert_eq!(app.worker.as_ref().unwrap().1.thread().id(), worker);
+        app.update(Msg::Set(Settings { pre: 5, ..app.s }));
+        let dry = pending.take().unwrap().unwrap();
+        assert!(dry.bypass);
+        assert_eq!(dry.pre, 5);
+        app.update(Msg::Toggle);
+        assert!(app.effects_active());
+        assert!(!pending.take().unwrap().unwrap().bypass);
+        assert_eq!(app.s.pre, 5);
+        assert_eq!(app.worker.as_ref().unwrap().1.thread().id(), worker);
+        app.update(Msg::Set(Settings {
+            bypass: true,
+            ..app.s
+        }));
+        app.update(Msg::Toggle);
+        app.update(Msg::Toggle);
+        assert!(pending.take().unwrap().unwrap().bypass);
     }
     #[test]
     fn manual_power_off_cancels_pending_startup() {

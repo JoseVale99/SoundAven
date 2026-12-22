@@ -1,0 +1,19 @@
+# Windows development preview
+
+Status: experimental; **not an independent Windows installer**. Linux continues to use the native PipeWire backend and has no new Windows dependency at runtime.
+
+The Windows WASAPI backend uses a dedicated, already-installed virtual **render** endpoint as input, with a distinct physical render endpoint as output. SoundAven's existing Rust DSP receives stereo 48 kHz samples; WASAPI converts the shared-mode formats where supported. It never captures a microphone or the selected physical output and it does not change the Windows default device. The queue is bounded. Windows system-wide automatic routing and an independently distributable signed virtual endpoint or APO remain release blockers. Do not bundle another application's driver as if it were SoundAven's.
+
+## Local diagnostics
+
+In PowerShell:
+```powershell
+$env:Path="$env:USERPROFILE\.cargo\bin;$env:Path"
+cargo build --release --locked
+.\target\release\timbryx.exe --windows-endpoints
+```
+
+- For the preview, set SOUNDAVEN_WINDOWS_SOURCE to the exact ID of a dedicated virtual render endpoint listed by the diagnostic, and choose a separate physical output in SoundAven. Select the virtual endpoint in the player or Windows per-app volume mixer. Do not use an endpoint occupied by another equalizer or a call.
+- Power off deactivates effects, not playback. The DSP transitions smoothly to dry audio while the connection stays alive. Power on restores the selected parameters. This temporary state is independent of the saved preset. **Quit** stops the backend; return the player to its physical output before quitting the Windows preview.
+- Windows profiles use LOCALAPPDATA/timbryx (XDG_CONFIG_HOME may override this for isolated tests). Windows uses a native tray and the system locale for the initial language.
+- The optional hardware test requires SOUNDAVEN_WINDOWS_SOURCE and SOUNDAVEN_WINDOWS_TEST_OUTPUT. It refuses to use a default-role or active virtual endpoint and plays a quiet synthetic tone; it does not change default audio routing. Run cargo test --locked --bin timbryx windows_hardware_preview -- --ignored --nocapture. It validates capture, render success, live gain changes and dry/wet transitions. It cannot establish acoustic continuity across all hardware.

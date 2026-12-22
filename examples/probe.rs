@@ -1,10 +1,14 @@
+#[cfg(target_os = "linux")]
 #[path = "../src/audio.rs"]
 mod audio;
+#[cfg(target_os = "linux")]
 #[path = "../src/routing.rs"]
 #[allow(dead_code)]
 mod routing;
+#[cfg(target_os = "linux")]
 #[path = "../src/spectrum.rs"]
 mod spectrum;
+#[cfg(target_os = "linux")]
 fn main() {
     assert!(audio::devices().unwrap().iter().any(|d| d == "measurement"));
     let (tx, rx) = audio::controls(timbryx_dsp::Settings::default());
@@ -21,4 +25,9 @@ fn main() {
     audio::run("measurement", rx, meter.clone(), None).unwrap();
     let _ = meter.read(&mut 0);
     println!("Peak limiting observed: {}", meter.take_limit());
+}
+
+#[cfg(not(target_os = "linux"))]
+fn main() {
+    println!("The probe uses the isolated Linux PipeWire test graph.");
 }

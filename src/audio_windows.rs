@@ -1,0 +1,451 @@
+//! Windows development backend. Explicit opt-in to a separately installed
+//! virtual rendering endpoint; never capture a physical endpoint or microphone.
+//! This is not a distributable virtual-driver implementation.
+use super::{OutputDevice, Pending};
+use crate::{routing::Event, spectrum::Meter};
+use std::{
+    collections::VecDeque,
+    sync::{Arc, mpsc::Sender},
+    thread,
+    time::{Duration, Instant},
+};
+use timbryx_dsp::Engine;
+use wasapi::{
+    AudioClient, AudioRenderClient, Device, DeviceEnumerator, Direction, SampleType, StreamMode,
+    WaveFormat,
+};
+
+const RATE: usize = 48_000;
+const FRAME_BYTES: usize = 8;
+const MAX_QUEUED: usize = 1_920; // 40 ms, bounded even if clocks diverge
+const PREFILL: usize = 480;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+struct Com;
+impl Com {
+    fn open() -> Result<Self, String> {
+        wasapi::initialize_mta().ok().map_err(err)?;
+        Ok(Self)
+    }
+}
+impl Drop for Com {
+    fn drop(&mut self) {
+        // Clients are created after the guard and dropped before it.
+        unsafe { wasapi::deinitialize() };
+    }
+}
+fn virtual_endpoint(label: &str) -> bool {
+    let label = label.to_ascii_lowercase();
+    label.contains("fxsound")
+        || label.contains("soundaven")
+        || label.contains("vb-audio")
+        || label.contains("virtual cable")
+        || label.contains("(boom audio)")
+        || label.contains("cable input")
+        || label.contains("voicemeeter")
+}
+struct Endpoint {
+    id: String,
+    label: String,
+    key: String,
+}
+fn endpoints(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
+    let collection = enumerator
+        .get_device_collection(Direction::Render)
+        .map_err(err)?;
+    let mut list = Vec::new();
+    for item in &collection {
+        let device = item.map_err(err)?;
+        let id = device.get_id().map_err(err)?;
+        let label = device.get_friendlyname().map_err(err)?;
+        let key = label.clone();
+        list.push(Endpoint { id, label, key });
+    }
+    // Windows usually includes the driver in the name. Disambiguate duplicates.
+    let keys: Vec<_> = list.iter().map(|d| d.key.clone()).collect();
+    for endpoint in &mut list {
+        if keys.iter().filter(|name| *name == &endpoint.key).count() > 1 {
+            endpoint.key = format!("{} [{}]", endpoint.label, endpoint.id);
+        }
+    }
+    Ok(list)
+}
+fn outputs(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
+    let default = enumerator
+        .get_default_device(Direction::Render)
+        .ok()
+        .and_then(|d| d.get_id().ok());
+    let mut list = endpoints(enumerator)?;
+    list.retain(|d| !virtual_endpoint(&d.label));
+    list.sort_by_key(|d| Some(&d.id) != default.as_ref());
+    Ok(list)
+}
+pub fn endpoint_report() -> Result<Vec<String>, String> {
+    let _com = Com::open()?;
+    let en = DeviceEnumerator::new().map_err(err)?;
+    let default = en
+        .get_default_device(Direction::Render)
+        .ok()
+        .and_then(|d| d.get_id().ok());
+    let list = endpoints(&en)?;
+    Ok(list
+        .into_iter()
+        .map(|e| {
+            format!(
+                "{}{} | {} | {}",
+                if default.as_ref() == Some(&e.id) {
+                    "DEFAULT "
+                } else {
+                    ""
+                },
+                if virtual_endpoint(&e.label) {
+                    "VIRTUAL"
+                } else {
+                    "OUTPUT"
+                },
+                e.label,
+                e.id
+            )
+        })
+        .collect())
+}
+pub fn devices() -> Result<Vec<String>, String> {
+    // The Iced executor can be an STA; enumerate on a dedicated MTA thread.
+    thread::spawn(|| {
+        let _com = Com::open()?;
+        let en = DeviceEnumerator::new().map_err(err)?;
+        Ok(outputs(&en)?.into_iter().map(|d| d.key).collect())
+    })
+    .join()
+    .map_err(|_| "Device enumeration failed".to_string())?
+}
+fn format() -> WaveFormat {
+    WaveFormat::new(32, 32, SampleType::Float, RATE, 2, None)
+}
+fn client(device: &Device, direction: Direction) -> Result<AudioClient, String> {
+    let mut c = device.get_iaudioclient().map_err(err)?;
+    c.initialize_client(
+        &format(),
+        direction,
+        StreamMode::EventsShared {
+            autoconvert: true,
+            buffer_duration_hns: 200_000,
+        },
+        None,
+    )
+    .map_err(err)?;
+    Ok(c)
+}
+struct Playback {
+    audio: AudioClient,
+    render: AudioRenderClient,
+    event: wasapi::Handle,
+    bytes: Vec<u8>,
+}
+impl Playback {
+    fn open(en: &DeviceEnumerator, id: &str) -> Result<Self, String> {
+        let audio = client(&en.get_device(id).map_err(err)?, Direction::Render)?;
+        let event = audio.set_get_eventhandle().map_err(err)?;
+        let render = audio.get_audiorenderclient().map_err(err)?;
+        let bytes = vec![0; audio.get_buffer_size().map_err(err)? as usize * FRAME_BYTES];
+        render.write_to_device(&bytes, None).map_err(err)?;
+        audio.start_stream().map_err(err)?;
+        Ok(Self {
+            audio,
+            render,
+            event,
+            bytes,
+        })
+    }
+}
+impl Drop for Playback {
+    fn drop(&mut self) {
+        let _ = self.audio.stop_stream();
+    }
+}
+pub fn run(
+    device: &str,
+    mut rx: Pending,
+    meter: Arc<Meter>,
+    notify: Option<(Sender<Event>, bool)>,
+) -> Result<(), String> {
+    let _com = Com::open()?;
+    let en = DeviceEnumerator::new().map_err(err)?;
+    let source_id = std::env::var("SOUNDAVEN_WINDOWS_SOURCE").map_err(|_| {
+        "Windows preview: configure a dedicated virtual audio endpoint first".to_string()
+    })?;
+    let source = endpoints(&en)?
+        .into_iter()
+        .find(|d| d.id == source_id && virtual_endpoint(&d.label))
+        .ok_or("Windows preview: virtual audio endpoint unavailable")?;
+    let mut available = outputs(&en)?;
+    let mut manual = if notify.as_ref().is_some_and(|(_, automatic)| *automatic) {
+        None
+    } else {
+        Some(device.to_owned())
+    };
+    let chosen = available
+        .iter()
+        .find(|d| d.key == device)
+        .or_else(|| available.first())
+        .ok_or("No physical playback device")?;
+    if chosen.id == source.id {
+        return Err("Input and output must be different".into());
+    }
+    let mut output_key = chosen.key.clone();
+    let mut output_id = chosen.id.clone();
+
+    // Start loopback only on the explicitly chosen virtual endpoint.
+    let capture = client(&en.get_device(&source.id).map_err(err)?, Direction::Capture)?;
+    let _capture_event = capture.set_get_eventhandle().map_err(err)?;
+    let capturer = capture.get_audiocaptureclient().map_err(err)?;
+    let cap_frames = capture.get_buffer_size().map_err(err)? as usize;
+    let mut raw = vec![0u8; cap_frames * FRAME_BYTES];
+    let mut frames = vec![[0.0f32; 2]; cap_frames];
+    let mut queue = VecDeque::with_capacity(MAX_QUEUED);
+    let mut playback = Playback::open(&en, &output_id)?;
+    let mut engine = Engine::default();
+    let mut prefilling = true;
+    let mut last_scan = Instant::now();
+    if let Some((tx, _)) = &notify {
+        let _ = tx.send(Event::Devices(to_ui(&available)));
+        let _ = tx.send(Event::Output(Some(output_key.clone())));
+        let _ = tx.send(Event::WindowsSource(source.label.clone()));
+    }
+    capture.start_stream().map_err(err)?;
+    let result = (|| -> Result<(), String> {
+        loop {
+            match rx.take() {
+                None => return Ok(()),
+                Some(Some(s)) => engine.configure(s),
+                Some(None) => {}
+            }
+            let changed = rx.0.output.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(next) = &changed {
+                manual.clone_from(next);
+            }
+            if changed.is_some() || last_scan.elapsed() >= Duration::from_millis(750) {
+                last_scan = Instant::now();
+                let next = outputs(&en)?;
+                if to_ui(&next) != to_ui(&available)
+                    && let Some((tx, _)) = &notify
+                {
+                    let _ = tx.send(Event::Devices(to_ui(&next)));
+                }
+                available = next;
+                let chosen = manual
+                    .as_ref()
+                    .and_then(|key| available.iter().find(|d| &d.key == key))
+                    .or_else(|| available.first())
+                    .ok_or("Physical output disconnected")?;
+                if chosen.id != output_id {
+                    playback = Playback::open(&en, &chosen.id)?;
+                    output_id.clone_from(&chosen.id);
+                    output_key.clone_from(&chosen.key);
+                    queue.clear();
+                    prefilling = true;
+                    if let Some((tx, _)) = &notify {
+                        let _ = tx.send(Event::Output(Some(output_key.clone())));
+                    }
+                }
+            }
+            // Drain capture packets on the audio thread. The DSP receives the
+            // same stereo 48 kHz format as Linux, with no shared DSP mutex.
+            while capturer.get_next_packet_size().map_err(err)?.unwrap_or(0) > 0 {
+                let (n, _) = capturer.read_from_device(&mut raw).map_err(err)?;
+                let n = n as usize;
+                if n == 0 {
+                    break;
+                }
+                for (frame, bytes) in frames[..n].iter_mut().zip(raw[..n * 8].as_chunks::<8>().0) {
+                    *frame = [
+                        f32::from_le_bytes(bytes[..4].try_into().unwrap()),
+                        f32::from_le_bytes(bytes[4..].try_into().unwrap()),
+                    ]
+                    .map(|x| if x.is_finite() { x } else { 0.0 });
+                }
+                if queue.len() + n > MAX_QUEUED {
+                    let drop_count = (queue.len() + n - MAX_QUEUED).min(queue.len());
+                    queue.drain(..drop_count);
+                }
+                if engine.process(&mut frames[..n]) {
+                    meter.report_limit();
+                }
+                meter.record(&frames[..n]);
+                queue.extend(
+                    frames[..n]
+                        .iter()
+                        .copied()
+                        .skip(n.saturating_sub(MAX_QUEUED)),
+                );
+            }
+            let space = playback
+                .audio
+                .get_available_space_in_frames()
+                .map_err(err)? as usize;
+            if space > 0 {
+                if prefilling && queue.len() >= PREFILL {
+                    prefilling = false;
+                }
+                for bytes in playback.bytes[..space * 8].as_chunks_mut::<8>().0 {
+                    let frame = if prefilling {
+                        [0.; 2]
+                    } else {
+                        queue.pop_front().unwrap_or([0.; 2])
+                    };
+                    bytes[..4].copy_from_slice(&frame[0].to_le_bytes());
+                    bytes[4..].copy_from_slice(&frame[1].to_le_bytes());
+                }
+                if queue.is_empty() {
+                    prefilling = true;
+                }
+                playback
+                    .render
+                    .write_to_device(&playback.bytes[..space * 8], None)
+                    .map_err(err)?;
+            }
+            // Timeout also permits stop and reconnection when playback is idle.
+            let _ = playback.event.wait_for_event(30);
+        }
+    })();
+    let _ = capture.stop_stream();
+    result
+}
+fn to_ui(devices: &[Endpoint]) -> Vec<OutputDevice> {
+    devices
+        .iter()
+        .map(|e| OutputDevice {
+            name: e.key.clone(),
+            label: e.key.clone(),
+        })
+        .collect()
+}
+#[test]
+fn never_captures_a_physical_output() {
+    assert!(virtual_endpoint(
+        "FxSound Speakers (FxSound Audio Enhancer)"
+    ));
+    assert!(virtual_endpoint("CABLE Input (VB-Audio Virtual Cable)"));
+    assert!(!virtual_endpoint("Altavoces (Realtek(R) Audio)"));
+    assert!(!virtual_endpoint("HyperX QuadCast"));
+}
+
+#[test]
+#[ignore = "Requires explicit virtual-source and physical-output environment variables; plays a quiet synthetic test tone"]
+fn windows_hardware_preview() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let source_id = std::env::var("SOUNDAVEN_WINDOWS_SOURCE").expect("set test virtual source");
+    let output = std::env::var("SOUNDAVEN_WINDOWS_TEST_OUTPUT").expect("set physical output");
+    let _com = Com::open().unwrap();
+    let en = DeviceEnumerator::new().unwrap();
+    for role in [
+        wasapi::Role::Console,
+        wasapi::Role::Multimedia,
+        wasapi::Role::Communications,
+    ] {
+        if let Ok(default) = en.get_default_device_for_role(Direction::Render, role) {
+            assert_ne!(
+                default.get_id().unwrap(),
+                source_id,
+                "Do not run the probe on a default playback endpoint"
+            );
+        }
+    }
+    let source = endpoints(&en)
+        .unwrap()
+        .into_iter()
+        .find(|d| d.id == source_id && virtual_endpoint(&d.label))
+        .expect("dedicated virtual endpoint");
+    let dev = en.get_device(&source.id).unwrap();
+    let manager = dev.get_iaudiosessionmanager().unwrap();
+    let sessions = manager.get_audiosessionenumerator().unwrap();
+    for i in 0..sessions.get_count().unwrap() {
+        assert_ne!(
+            sessions.get_session(i).unwrap().get_state().unwrap(),
+            wasapi::SessionState::Active,
+            "Stop other audio applications on the virtual endpoint first"
+        );
+    }
+    assert!(
+        outputs(&en).unwrap().iter().any(|d| d.key == output),
+        "Choose a physical output"
+    );
+    for cycle in 0..3 {
+        let (tx, rx) = super::controls(timbryx_dsp::Settings::default());
+        let meter = Arc::new(Meter::default());
+        let worker_meter = meter.clone();
+        let target = output.clone();
+        let worker = thread::spawn(move || run(&target, rx, worker_meter, None));
+        let mut tone = Playback::open(&en, &source.id).unwrap();
+        let start = Instant::now();
+        let mut phase = 0usize;
+        let mut peaks = [0f32; 4];
+        let mut stage = 0usize;
+        while start.elapsed() < Duration::from_millis(3650) && !worker.is_finished() {
+            let elapsed = start.elapsed().as_millis();
+            let next_stage = if elapsed > 2700 {
+                3
+            } else if elapsed > 1800 {
+                2
+            } else if elapsed > 900 {
+                1
+            } else {
+                0
+            };
+            if stage != next_stage {
+                stage = next_stage;
+                tx.set(timbryx_dsp::Settings {
+                    pre: -12,
+                    bypass: stage == 2,
+                    ..Default::default()
+                });
+                meter.peak.swap(0, Relaxed);
+            }
+            let space = tone.audio.get_available_space_in_frames().unwrap() as usize;
+            if space > 0 {
+                for frame in tone.bytes[..space * 8].as_chunks_mut::<8>().0 {
+                    // Short, quiet 1 kHz synthetic tone. No user media is logged.
+                    let sample = 0.015 * (std::f32::consts::TAU * phase as f32 / 48.0).sin();
+                    phase = (phase + 1) % 48;
+                    frame[..4].copy_from_slice(&sample.to_le_bytes());
+                    frame[4..].copy_from_slice(&sample.to_le_bytes());
+                }
+                tone.render
+                    .write_to_device(&tone.bytes[..space * 8], None)
+                    .unwrap();
+            }
+            let peak = f32::from_bits(meter.peak.swap(0, Relaxed));
+            if elapsed > 400 + 900 * stage as u128 && elapsed < 900 + 900 * stage as u128 {
+                peaks[stage] = peaks[stage].max(peak);
+            }
+            let _ = tone.event.wait_for_event(25);
+        }
+        drop(tone);
+        drop(tx);
+        worker.join().unwrap().expect("WASAPI engine");
+        eprintln!(
+            "cycle {}: flat={:.5}, -12dB={:.5}, dry={:.5}, reenabled={:.5}",
+            cycle + 1,
+            peaks[0],
+            peaks[1],
+            peaks[2],
+            peaks[3]
+        );
+        assert!(peaks[0] > 0.001, "The synthetic signal reached the DSP");
+        assert!(
+            peaks[1] > 0.0001 && peaks[1] < peaks[0] * 0.5,
+            "Live settings affect the captured signal"
+        );
+        assert!(
+            peaks[2] > peaks[0] * 0.7 && peaks[2] < peaks[0] * 1.3,
+            "Dry bypass restores the original signal"
+        );
+        assert!(
+            peaks[3] > 0.0001 && peaks[3] < peaks[0] * 0.5,
+            "Reenabled effects use the prior gain"
+        );
+        thread::sleep(Duration::from_millis(200));
+    }
+}

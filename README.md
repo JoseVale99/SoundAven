@@ -13,7 +13,9 @@ The mixer shows the Electronic preset converted to 31 bands, with a test signal 
 
 > SoundAven was previously called Timbryx. The program, service and audio node identifiers still use `timbryx` so existing profiles and routes keep working.
 
-## Run locally
+[Windows development preview (experimental)](docs/windows-preview.md).
+
+## Run locally (Linux)
 
 Use a current stable Rust toolchain, Cargo, a C compiler, pkg-config and PipeWire headers (pipewire-devel on Fedora or libpipewire-0.3-dev on Debian/Ubuntu). You need PipeWire, WirePlumber and pw-dump in your desktop session.
 
@@ -21,7 +23,7 @@ Use a current stable Rust toolchain, Cargo, a C compiler, pkg-config and PipeWir
 cargo run --release --locked
 ```
 
-1. Turn the volume down. SoundAven activates automatically on normal launch when a physical output is available. Use the output selector to switch devices while running, or the round power button to stop processing.
+1. Turn the volume down. SoundAven activates automatically on normal launch when a physical output is available. Use the output selector to switch devices while running, or the round power button to disable effects while original audio continues.
 2. The mixer uses `pactl` (pulseaudio-utils) and pipewire-pulse to connect compatible players on that output at startup and when playback starts. Your system default stays unchanged. Disable automatic connection in Settings before starting the engine to route manually.
 3. Watch for **Processing audio** and a moving spectrum. If silent, select SoundAven in the player's output settings. Keep SoundAven's own playback on the physical output. Disable Bypass to hear changes.
 
@@ -53,7 +55,7 @@ Profiles, session and appearance live in presets-v1.json, profile-v1.json and ap
 
 ## System tray
 
-With a StatusNotifierItem host such as KDE Plasma, **×** closes the mixer window while the audio engine keeps running. Click the tray icon or choose **Show SoundAven** to reopen it. The menu also starts or stops audio, toggles **Bypass** and offers **Quit** to stop the engine and exit. Restore the physical output before stopping or quitting. Save the session to preserve edits across process restarts.
+With a StatusNotifierItem host such as KDE Plasma, **×** closes the mixer window while the audio engine keeps running. Click the tray icon or choose **Show SoundAven** to reopen it. The menu also enables or disables effects without stopping playback, toggles **Bypass** and offers **Quit** to stop the engine and exit. Restore the physical output before quitting if necessary. Save the session to preserve edits across process restarts.
 
 Hover over **×** to check the current behavior. Without a tray, closing the window exits. If the tray host goes offline while the mixer is hidden, SoundAven requests a new window.
 

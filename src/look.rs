@@ -45,11 +45,23 @@ pub struct Look {
     #[serde(default)]
     pub personal: Option<[String; 3]>,
 }
+fn default_spanish() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        sys_locale::get_locale()
+            .unwrap_or_default()
+            .starts_with("es")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::env::var("LANG").unwrap_or_default().starts_with("es")
+    }
+}
 impl Default for Look {
     fn default() -> Self {
         Self {
             colors: STYLES[0].1.map(String::from),
-            es: std::env::var("LANG").unwrap_or_default().starts_with("es"),
+            es: default_spanish(),
             manual: false,
             personal: None,
         }

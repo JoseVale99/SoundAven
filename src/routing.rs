@@ -1,6 +1,8 @@
 // Only the interactive mixer adopts playback. The service and probes leave
 // the desktop policy alone. Never change the user's default output.
+#[cfg(any(target_os = "linux", test))]
 use serde_json::Value;
+#[cfg(target_os = "linux")]
 use std::{
     collections::HashSet,
     process::Command,
@@ -11,9 +13,13 @@ use std::{
 pub enum Event {
     Output(Option<String>),
     Devices(Vec<crate::audio::OutputDevice>),
+    #[cfg(target_os = "linux")]
     Manual,
+    #[cfg(target_os = "windows")]
+    WindowsSource(String),
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn eligible(stream: &Value, source: u64) -> Option<u64> {
     let props = &stream["properties"];
     let name = props["node.name"].as_str().unwrap_or_default();
@@ -34,6 +40,7 @@ fn eligible(stream: &Value, source: u64) -> Option<u64> {
     stream["index"].as_u64()
 }
 
+#[cfg(target_os = "linux")]
 fn query(args: &[&str]) -> Option<String> {
     let output = Command::new("pactl").args(args).output().ok()?;
     output
@@ -42,6 +49,7 @@ fn query(args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+#[cfg(target_os = "linux")]
 fn connect(device: &str, seen: &mut HashSet<u64>) -> Option<()> {
     let sinks = query(&["list", "short", "sinks"])?;
     let id = |key: &str| {
@@ -85,6 +93,7 @@ fn connect(device: &str, seen: &mut HashSet<u64>) -> Option<()> {
 // finished restoring existing playback streams. Reconcile for a short,
 // bounded startup window; then respect intentional manual moves. New
 // player events get a small retry burst too. No continuous polling.
+#[cfg(target_os = "linux")]
 pub fn start(events: mpsc::Sender<Event>) -> mpsc::Sender<Option<String>> {
     let (tx, rx) = mpsc::channel::<Option<String>>();
     std::thread::spawn(move || {

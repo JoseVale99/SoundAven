@@ -1,11 +1,15 @@
-use std::{
-    process::Command,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicBool, AtomicU32, Ordering::SeqCst},
-    },
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU32, Ordering::SeqCst},
 };
-use timbryx_dsp::{Engine, Gains, Settings};
+#[cfg(target_os = "linux")]
+use timbryx_dsp::Engine;
+use timbryx_dsp::{Gains, Settings};
+#[cfg(target_os = "windows")]
+#[path = "audio_windows.rs"]
+mod windows;
+#[cfg(target_os = "windows")]
+pub use windows::{devices, endpoint_report, run};
 
 // Single writer, single consumer. A generation around the atomic fields
 // prevents torn settings; the data thread skips an in-progress edit.
@@ -99,8 +103,9 @@ impl Pending {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub fn devices() -> Result<Vec<String>, String> {
-    let dump = Command::new("pw-dump")
+    let dump = std::process::Command::new("pw-dump")
         .output()
         .map_err(|e| e.to_string())?;
     if !dump.status.success() {
@@ -142,16 +147,19 @@ impl std::fmt::Display for OutputDevice {
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn output_is_eligible(name: &str) -> bool {
     !name.is_empty() && !matches!(name, "timbryx" | "timbryx.output" | "auto_null")
 }
 
 #[derive(Default)]
+#[cfg(any(target_os = "linux", test))]
 struct Routes {
     preferred: String,
     available: Vec<(u32, OutputDevice, bool)>,
     manual: Option<String>,
 }
+#[cfg(any(target_os = "linux", test))]
 impl Routes {
     fn add(&mut self, id: u32, name: &str, description: &str, form: &str, initial: bool) {
         self.remove(id);
@@ -419,7 +427,7 @@ pub fn run(
         delay = (delay * 2).min(3000);
     }
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "windows")))]
 pub fn run(
     _: &str,
     _: Pending,

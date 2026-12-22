@@ -68,9 +68,9 @@ impl Tray for Icon {
         vec![
             self.item("Show SoundAven", "Mostrar SoundAven", Event::Show),
             if self.state.active {
-                self.item("Stop audio", "Detener audio", Event::Toggle)
+                self.item("Disable effects", "Desactivar efectos", Event::Toggle)
             } else {
-                self.item("Start audio", "Iniciar audio", Event::Toggle)
+                self.item("Enable effects", "Activar efectos", Event::Toggle)
             },
             ksni::menu::CheckmarkItem {
                 label: "Bypass".into(),

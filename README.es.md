@@ -8,11 +8,13 @@ Ecualizador estéreo para Linux con procesamiento nativo en PipeWire, motor Rust
 
 ![Perfil Electronic adaptado en 31 bandas con señal de prueba en PipeWire](docs/mixer.png)
 
-## Primer inicio
+[Vista previa experimental en Windows](docs/windows-preview.md).
+
+## Primer inicio (Linux)
 
 Necesitas Rust estable, Cargo, PipeWire, WirePlumber y pw-dump. Compila con pkg-config, compilador C y pipewire-devel en Fedora o libpipewire-0.3-dev en Debian y Ubuntu.
 
-Ejecuta `cargo run --release --locked`. Baja el volumen. SoundAven enciende el motor automáticamente al abrirse si hay una salida física. Puedes elegir otra salida con el motor activo o detenerlo con el botón de encendido. SoundAven conecta los reproductores compatibles de esa salida al encender y al iniciar la reproducción. Usa `pactl` (pulseaudio-utils) y pipewire-pulse. La salida predeterminada del sistema se conserva. Puedes desactivar la conexión automática en Configuración antes de encender el motor.
+Ejecuta `cargo run --release --locked`. Baja el volumen. SoundAven enciende el motor automáticamente al abrirse si hay una salida física. Puedes elegir otra salida con el motor activo o desactivar los efectos con el botón de encendido sin detener la música. SoundAven conecta los reproductores compatibles de esa salida al encender y al iniciar la reproducción. Usa `pactl` (pulseaudio-utils) y pipewire-pulse. La salida predeterminada del sistema se conserva. Puedes desactivar la conexión automática en Configuración antes de encender el motor.
 
 Comprueba que aparezca **Procesando audio** y que el espectro se mueva. Si indica **Esperando audio**, selecciona SoundAven en la salida del reproductor. Mantén la reproducción del propio SoundAven en la salida física. Desmarca Bypass para escuchar los ajustes.
 
@@ -41,7 +43,7 @@ Con una bandeja compatible con StatusNotifierItem, pulsa **×** para ocultar la 
 | Acción en la bandeja | Resultado |
 | --- | --- |
 | Clic en el icono o **Mostrar SoundAven** | Vuelve al ecualizador |
-| **Iniciar audio** o **Detener audio** | Controla el motor integrado |
+| **Activar efectos** o **Desactivar efectos** | Activa o desactiva los efectos; la reproducción continúa |
 | **Bypass** | Activa o desactiva el procesamiento sin quitar el dispositivo virtual |
 | **Salir** | Detiene el motor y termina SoundAven |
 
