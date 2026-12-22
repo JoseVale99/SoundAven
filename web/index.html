@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script>
+      try {
+        const saved = localStorage.getItem("soundaven.theme");
+        document.documentElement.dataset.theme =
+          saved ||
+          (matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light");
+      } catch {}
+    </script>
+    <title>SoundAven | Ecualizador para Linux</title>
+    <meta
+      name="description"
+      content="Personaliza el sonido de Linux con hasta 31 bandas, perfiles por dispositivo y procesamiento nativo en PipeWire."
+    />
+    <link rel="stylesheet" href="./src/style.css" />
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body id="inicio">
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="down" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+      </symbol>
+      <symbol id="mark" viewBox="0 0 36 36">
+        <path stroke-width="4.5" d="M4 15v6m7-13v20m7-25v30m7-23v16m7-11v6" />
+      </symbol>
+    </svg>
+    <header>
+      <a class="brand" href="#inicio"
+        ><svg><use href="#mark" /></svg>SoundAven</a
+      >
+      <nav>
+        <a href="#producto" data-en="Equalizer">Ecualizador</a
+        ><a href="#funciones" data-en="Features">Funciones</a
+        ><a href="#faq" data-en="FAQ">Preguntas frecuentes</a>
+      </nav>
+      <div class="tools">
+        <button id="language" lang="en">EN</button>
+        <button id="theme">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="moon" d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z" />
+            <g class="sun">
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+              />
+            </g>
+          </svg>
+        </button>
+        <button data-open>
+          <span data-en="Download">Descargar</span>
+          <svg><use href="#down" /></svg>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>
+          <span data-en="Your sound,">Tu sonido,</span>
+          <em data-en="your way.">a tu manera.</em>
+        </h1>
+        <p
+          data-en="A native Linux equalizer with up to 31 bands and profiles for each device. Powered by PipeWire."
+        >
+          Ecualizador nativo para Linux con hasta 31 bandas y perfiles para cada
+          dispositivo. Impulsado por PipeWire.
+        </p>
+        <button class="cta" data-open>
+          <svg><use href="#down" /></svg><span>Descargas para Linux</span>
+        </button>
+        <small id="platform">Linux x86_64</small>
+        <div class="visual" aria-hidden="true">
+          <canvas></canvas>
+          <div class="scale">
+            <span>20 Hz</span><span>50</span><span>100</span><span>200</span
+            ><span>500</span><span>1k</span><span>2k</span><span>5k</span
+            ><span>10k</span><span>20 kHz</span>
+          </div>
+        </div>
+        <div class="controls">
+          <button id="motion" aria-label="Pausar animación"></button>
+          <div role="group" aria-label="Perfiles de la animación" id="profiles">
+            <button aria-pressed="true">Natural</button
+            ><button data-en="Bass">Graves</button><button>Vocal</button
+            ><button data-en="Electronic">Electrónica</button>
+          </div>
+        </div>
+      </section>
+      <section id="producto" class="panel">
+        <h2 data-en="From 10 to 31 bands.">De 10 a 31 bandas.</h2>
+        <p data-en="Drag each point to adjust the gain between −12 and +12 dB.">
+          Arrastra cada punto para ajustar la ganancia entre −12 y +12 dB.
+        </p>
+        <div class="mixer">
+          <img
+            src="./mixer.png"
+            loading="lazy"
+            alt="Mezclador de SoundAven con espectro, curva de 31 bandas y efectos"
+          />
+          <span aria-hidden="true">SoundAven</span>
+        </div>
+      </section>
+      <section id="funciones">
+        <h2 data-en="A profile for every output.">
+          Un perfil para cada salida.
+        </h2>
+        <div class="columns">
+          <article>
+            <b data-en="01 / Profiles">01 / Perfiles</b>
+            <h3 data-en="From speakers to headphones">
+              Del escritorio a los audífonos
+            </h3>
+            <span
+              data-en="Assign a profile to each output and recall it when you switch devices."
+              >Asigna un perfil a cada salida y recupéralo al cambiar de
+              dispositivo.</span
+            >
+          </article>
+          <article>
+            <b>02 / Audio</b>
+            <h3 data-en="Real-time control">Control en tiempo real</h3>
+            <span
+              data-en="Watch the processed spectrum and use Bypass to compare your settings with the original sound."
+              >Observa el espectro de la señal procesada y compara tus ajustes
+              con el sonido original usando Bypass.</span
+            >
+          </article>
+          <article>
+            <b data-en="03 / Appearance">03 / Apariencia</b>
+            <h3 data-en="34 themes and a custom palette">
+              34 temas y tu propia paleta
+            </h3>
+            <span
+              data-en="Choose a theme or mix your own background, text and accent colors."
+              >Elige un tema o combina tus colores de fondo, texto y
+              acento.</span
+            >
+          </article>
+        </div>
+      </section>
+      <section id="faq">
+        <h2 data-en="FAQ">Preguntas frecuentes</h2>
+        <details>
+          <summary data-en="What do I need to run SoundAven?">
+            ¿Qué necesito para usar SoundAven?
+          </summary>
+          <span
+            data-en="An x86‑64 Linux desktop with PipeWire, WirePlumber and pw-dump. Automatic player routing also requires pipewire-pulse and pactl."
+            >Un escritorio Linux x86‑64 con PipeWire, WirePlumber y pw-dump.
+            Para conectar reproductores automáticamente necesitas también
+            pipewire-pulse y pactl.</span
+          >
+        </details>
+        <details>
+          <summary data-en="Which file should I download?">
+            ¿Qué archivo debo descargar?
+          </summary>
+          <span
+            data-en="Choose DEB for Debian or Ubuntu and RPM for Fedora. To run the AppImage, allow execution in the file properties and open it. Some packages still use the former name, timbryx."
+            >Usa DEB en Debian o Ubuntu y RPM en Fedora. Para usar AppImage,
+            activa el permiso de ejecución en las propiedades del archivo y
+            ábrelo. Algunos paquetes conservan el nombre anterior,
+            timbryx.</span
+          >
+        </details>
+        <details>
+          <summary data-en="Is SoundAven available for Windows or macOS?">
+            ¿Hay versiones para Windows o macOS?
+          </summary>
+          <span data-en="SoundAven currently runs only on Linux with PipeWire."
+            >Por ahora, SoundAven solo funciona en Linux con PipeWire.</span
+          >
+        </details>
+      </section>
+    </main>
+    <footer>
+      <a href="#inicio">SoundAven ↑</a
+      ><button data-open data-en="Downloads">Descargas</button>
+    </footer>
+    <dialog aria-labelledby="title">
+      <form method="dialog"><button aria-label="Cerrar">×</button></form>
+      <h2 id="title" data-en="SoundAven for Linux">SoundAven para Linux</h2>
+      <p id="system"></p>
+      <p data-en="Linux x86‑64 · Requires PipeWire and WirePlumber.">
+        Linux x86‑64 · Requiere PipeWire y WirePlumber.
+      </p>
+      <div id="files" aria-live="polite">Buscando paquetes…</div>
+    </dialog>
+  </body>
+</html>

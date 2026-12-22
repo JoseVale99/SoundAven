@@ -1,0 +1,208 @@
+import { t } from "./preferences";
+const repo = "JoseVale99/SoundAven";
+const releases = `https://github.com/${repo}/releases`;
+const endpoint = `https://api.github.com/repos/${repo}/releases/latest`;
+const formats = () => [
+  [".appimage", t("AppImage · Portátil", "AppImage · Portable")],
+  [".deb", t("DEB · Debian y Ubuntu", "DEB · Debian and Ubuntu")],
+  [".rpm", "RPM · Fedora"],
+  [".tar.gz", t("TAR.GZ · Archivo comprimido", "TAR.GZ · Archive")],
+];
+
+interface PackageFile {
+  name: string;
+  size: number;
+  url: string;
+}
+interface Release {
+  version: string;
+  files: PackageFile[];
+  page: string;
+  local?: boolean;
+}
+interface Asset {
+  name: string;
+  size: number;
+  state: string;
+  browser_download_url: string;
+}
+
+async function latest(): Promise<Release> {
+  const response = await fetch(endpoint, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error(String(response.status));
+  const data = await response.json();
+  if (
+    !data.tag_name ||
+    data.draft ||
+    data.prerelease ||
+    !Array.isArray(data.assets)
+  ) {
+    throw new Error("Invalid release");
+  }
+  const files = (data.assets as Asset[])
+    .filter(
+      (a) =>
+        a.state === "uploaded" &&
+        a.size > 0 &&
+        a.browser_download_url.startsWith(releases + "/download/"),
+    )
+    .map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url }));
+  return {
+    version: data.tag_name,
+    files,
+    page: releases + "/tag/" + encodeURIComponent(data.tag_name),
+  };
+}
+
+async function development(): Promise<Release> {
+  const response = await fetch("./downloads/files.json", { cache: "no-store" });
+  if (!response.ok) throw new Error("Missing local manifest");
+  const manifest: { name: string; size: number; path: string }[] =
+    await response.json();
+  const files = manifest.map((f) => ({
+    ...f,
+    url: "./downloads/" + encodeURIComponent(f.path),
+  }));
+  if (!files.length) throw new Error("No packages");
+  return {
+    get version() {
+      return t(
+        "Desarrollo local · Sin firmar",
+        "Local development build · Unsigned",
+      );
+    },
+    local: true,
+    page: releases,
+    files: [
+      ...files,
+      { name: "SHA256SUMS", size: 0, url: "./downloads/SHA256SUMS" },
+    ],
+  };
+}
+
+function render(platform: string, release?: Release, warning = "") {
+  const container = document.querySelector("#files")!;
+  document.querySelector("#platform")!.textContent = [
+    platform,
+    release?.version,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  container.replaceChildren();
+  function link(url: string, label: string, download?: string) {
+    const a = document.createElement("a");
+    a.href = url;
+    if (download) a.download = download;
+    a.textContent = label;
+    container.append(a);
+  }
+  if (warning) container.append(warning);
+  if (release) {
+    const title = document.createElement("h3");
+    title.textContent = release.version;
+    container.append(title);
+    let count = 0;
+    for (const [suffix, label] of formats()) {
+      const file = release.files.find(
+        ({ name }) =>
+          /^(soundaven|timbryx)[-_.]/i.test(name) &&
+          /[-_.](x86[_-]64|amd64|x64)[-_.]/i.test(name) &&
+          !/debug|symbols|macos|darwin|windows/i.test(name) &&
+          name.toLowerCase().endsWith(suffix),
+      );
+      if (!file) continue;
+      link(
+        file.url,
+        label + " ↓ " + (file.size / 1048576).toFixed(1) + " MiB",
+        file.name,
+      );
+      count++;
+    }
+    const sums = release.files.find((f) =>
+      /^sha256sums?(\.txt)?$/i.test(f.name),
+    );
+    if (count && sums)
+      link(
+        sums.url,
+        t("Verificar archivos · SHA-256", "Verify files · SHA-256"),
+        sums.name,
+      );
+    if (!count)
+      container.append(
+        t(
+          "Esta versión no incluye paquetes compatibles para Linux x86‑64.",
+          "This release has no compatible Linux x86‑64 packages.",
+        ),
+      );
+  }
+  link(
+    release?.page ?? releases,
+    t("Ver en GitHub Releases ↗", "View on GitHub Releases ↗"),
+  );
+}
+
+export function setupDownloads(platform: () => string) {
+  const dialog = document.querySelector("dialog")!;
+  let current: Release | undefined;
+  let checked = 0;
+  let loading = false;
+  let failure: "missing" | "network" | undefined;
+  function update() {
+    const message = platform();
+    if (!failure && !current) {
+      document.querySelector("#platform")!.textContent = message;
+      document.querySelector("#files")!.textContent = t(
+        "Buscando paquetes…",
+        "Checking for packages…",
+      );
+      return;
+    }
+    const warning =
+      failure === "missing"
+        ? t(
+            "GitHub no muestra una versión estable pública.",
+            "No public stable release found on GitHub.",
+          )
+        : failure
+          ? t("No se pudo consultar GitHub.", "Could not reach GitHub.")
+          : "";
+    render(
+      message,
+      current,
+      warning +
+        (failure && current && !current.local
+          ? t(" Última versión consultada.", " Showing the last known release.")
+          : ""),
+    );
+  }
+  update();
+  document.addEventListener("soundaven-language", update);
+  async function refresh() {
+    if (loading || document.hidden || Date.now() - checked < 60000) return;
+    loading = true;
+    try {
+      current = await latest();
+      failure = undefined;
+    } catch (error) {
+      const missing = error instanceof Error && error.message === "404";
+      if (!current) current = await development().catch(() => undefined);
+      failure = missing ? "missing" : "network";
+    } finally {
+      update();
+      checked = Date.now();
+      loading = false;
+    }
+  }
+  document.querySelectorAll("[data-open]").forEach((button) =>
+    button.addEventListener("click", () => {
+      dialog.showModal();
+      refresh();
+    }),
+  );
+  refresh();
+  document.addEventListener("visibilitychange", refresh);
+  window.setInterval(refresh, 5 * 60000);
+}
