@@ -32,7 +32,8 @@ cp assets/timbryx.svg "$doc/assets/"
 mkdir -p "$doc/packaging"
 cp packaging/README.md "$doc/packaging/"
 cp docs/{appearance,mixer,mode10,mode15}.png docs/status.md "$doc/docs"
-echo 'SoundAven local development build. Project license pending. Not for redistribution.' >"$doc/copyright"
+cp LICENSE "$doc/LICENSE"
+cp LICENSE "$doc/copyright"
 python3 packaging/notices.py >>"$doc/copyright"
 tar --owner=0 --group=0 -C "$root" -czf "$out/$name.tar.gz" usr
 mkdir -p "$work/rpm"
@@ -43,7 +44,7 @@ Name: timbryx
 Version: $version
 Release: $release
 Summary: Stereo equalizer for PipeWire
-License: LicenseRef-Pending
+License: MIT
 Recommends: pipewire-pulseaudio
 Requires: pulseaudio-utils, pipewire-utils, wireplumber, libxkbcommon, fontconfig, libwayland-client, libX11, libxcb, libxkbcommon-x11, libXcursor, libXi, libXrandr
 %description

@@ -1,5 +1,7 @@
 # SoundAven
 
+[Licencia MIT](LICENSE) · [English](README.md)
+
 > SoundAven se llamaba Timbryx. Los identificadores de ejecutable, servicio y nodo de audio conservan `timbryx` para mantener los perfiles y rutas.
 
 ![Logo SoundAven](assets/timbryx.svg)
