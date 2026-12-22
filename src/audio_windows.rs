@@ -2,27 +2,50 @@
 //! virtual rendering endpoint; never capture a physical endpoint or microphone.
 //! This is not a distributable virtual-driver implementation.
 use super::{OutputDevice, Pending};
+#[path = "windows_buffer.rs"]
+mod windows_buffer;
 #[path = "windows_volume.rs"]
 mod windows_volume;
 use crate::{routing::Event, spectrum::Meter};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc,
+};
+#[cfg(test)]
+use std::time::Instant;
 use std::{
     collections::VecDeque,
     sync::{Arc, mpsc::Sender},
     thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use timbryx_dsp::Engine;
 use wasapi::{
     AudioClient, AudioRenderClient, Device, DeviceEnumerator, Direction, SampleType, StreamMode,
     WaveFormat,
 };
+use windows::Win32::{
+    Foundation::HANDLE,
+    System::Threading::{
+        AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, WaitForMultipleObjects,
+    },
+};
+use windows_buffer::{ClockBridge, MAX_QUEUED, PREFILL};
 
 const RATE: usize = 48_000;
 const FRAME_BYTES: usize = 8;
-const MAX_QUEUED: usize = 1_920; // 40 ms, bounded even if clocks diverge
-const PREFILL: usize = 480;
+
 #[cfg(test)]
 static RENDER_PEAK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(test)]
+static RENDER_TOTAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static RENDER_MISSING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static CAPTURE_DISCONTINUITIES: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+#[cfg(test)]
+static QUEUE_DROPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -50,6 +73,7 @@ fn virtual_endpoint(label: &str) -> bool {
         || label.contains("cable input")
         || label.contains("voicemeeter")
 }
+#[derive(Clone, PartialEq, Eq)]
 struct Endpoint {
     id: String,
     label: String,
@@ -124,6 +148,57 @@ pub fn devices() -> Result<Vec<String>, String> {
     })
     .join()
     .map_err(|_| "Device enumeration failed".to_string())?
+}
+struct DeviceWatcher {
+    running: Arc<AtomicBool>,
+    worker: thread::JoinHandle<()>,
+    rx: mpsc::Receiver<Vec<Endpoint>>,
+}
+impl DeviceWatcher {
+    fn start() -> Self {
+        let running = Arc::new(AtomicBool::new(true));
+        let open = running.clone();
+        let (tx, rx) = mpsc::sync_channel(1);
+        let worker = thread::spawn(move || {
+            let Ok(_com) = Com::open() else {
+                return;
+            };
+            let Ok(en) = DeviceEnumerator::new() else {
+                return;
+            };
+            while open.load(Ordering::Acquire) {
+                if let Ok(devices) = outputs(&en) {
+                    let _ = tx.try_send(devices);
+                }
+                thread::park_timeout(Duration::from_millis(500));
+            }
+        });
+        Self {
+            running,
+            worker,
+            rx,
+        }
+    }
+}
+impl Drop for DeviceWatcher {
+    fn drop(&mut self) {
+        self.running.store(false, Ordering::Release);
+        self.worker.thread().unpark();
+    }
+}
+struct AudioPriority(Option<HANDLE>);
+impl AudioPriority {
+    fn enter() -> Self {
+        let mut index = 0;
+        Self(unsafe { AvSetMmThreadCharacteristicsW(windows::core::w!("Audio"), &mut index) }.ok())
+    }
+}
+impl Drop for AudioPriority {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0 {
+            let _ = unsafe { AvRevertMmThreadCharacteristics(handle) };
+        }
+    }
 }
 fn format() -> WaveFormat {
     WaveFormat::new(32, 32, SampleType::Float, RATE, 2, None)
@@ -203,7 +278,7 @@ pub fn run(
 
     // Start loopback only on the explicitly chosen virtual endpoint.
     let capture = client(&en.get_device(&source.id).map_err(err)?, Direction::Capture)?;
-    let _capture_event = capture.set_get_eventhandle().map_err(err)?;
+    let capture_event = capture.set_get_eventhandle().map_err(err)?;
     let capturer = capture.get_audiocaptureclient().map_err(err)?;
     let cap_frames = capture.get_buffer_size().map_err(err)? as usize;
     let mut raw = vec![0u8; cap_frames * FRAME_BYTES];
@@ -216,14 +291,18 @@ pub fn run(
     let mut master = windows_volume::SmoothedGain::new(volume.gain());
     let mut playback = Playback::open(&en, &output_id)?;
     let mut engine = Engine::default();
+    let mut bridge = ClockBridge::default();
     let mut prefilling = true;
-    let mut last_scan = Instant::now();
+    let watcher = DeviceWatcher::start();
+    let _priority = AudioPriority::enter();
     if let Some((tx, _)) = &notify {
         let _ = tx.send(Event::Devices(to_ui(&available)));
         let _ = tx.send(Event::Output(Some(output_key.clone())));
         let _ = tx.send(Event::WindowsSource(source.label.clone()));
     }
     capture.start_stream().map_err(err)?;
+    #[cfg(test)]
+    let started = Instant::now();
     let result = (|| -> Result<(), String> {
         loop {
             match rx.take() {
@@ -231,19 +310,19 @@ pub fn run(
                 Some(Some(s)) => engine.configure(s),
                 Some(None) => {}
             }
-            let changed = rx.0.output.lock().unwrap_or_else(|e| e.into_inner()).take();
+            let changed = rx.0.output.try_lock().ok().and_then(|mut v| v.take());
             if let Some(next) = &changed {
                 manual.clone_from(next);
             }
-            if changed.is_some() || last_scan.elapsed() >= Duration::from_millis(750) {
-                last_scan = Instant::now();
-                let next = outputs(&en)?;
-                if to_ui(&next) != to_ui(&available)
-                    && let Some((tx, _)) = &notify
-                {
+            let snapshot = watcher.rx.try_recv().ok().filter(|next| next != &available);
+            let route_changed = changed.is_some() || snapshot.is_some();
+            if let Some(next) = snapshot {
+                if let Some((tx, _)) = &notify {
                     let _ = tx.send(Event::Devices(to_ui(&next)));
                 }
                 available = next;
+            }
+            if route_changed {
                 let chosen = manual
                     .as_ref()
                     .and_then(|key| available.iter().find(|d| &d.key == key))
@@ -254,6 +333,7 @@ pub fn run(
                     output_id.clone_from(&chosen.id);
                     output_key.clone_from(&chosen.key);
                     queue.clear();
+                    bridge.reset();
                     prefilling = true;
                     if let Some((tx, _)) = &notify {
                         let _ = tx.send(Event::Output(Some(output_key.clone())));
@@ -263,7 +343,12 @@ pub fn run(
             // Drain capture packets on the audio thread. The DSP receives the
             // same stereo 48 kHz format as Linux, with no shared DSP mutex.
             while capturer.get_next_packet_size().map_err(err)?.unwrap_or(0) > 0 {
-                let (n, _) = capturer.read_from_device(&mut raw).map_err(err)?;
+                let (n, _info) = capturer.read_from_device(&mut raw).map_err(err)?;
+                #[cfg(test)]
+                if started.elapsed() > Duration::from_millis(500) && _info.flags.data_discontinuity
+                {
+                    CAPTURE_DISCONTINUITIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
                 let n = n as usize;
                 if n == 0 {
                     break;
@@ -277,7 +362,12 @@ pub fn run(
                 }
                 if queue.len() + n > MAX_QUEUED {
                     let drop_count = (queue.len() + n - MAX_QUEUED).min(queue.len());
+                    #[cfg(test)]
+                    if started.elapsed() > Duration::from_millis(500) {
+                        QUEUE_DROPS.fetch_add(drop_count, std::sync::atomic::Ordering::Relaxed);
+                    }
                     queue.drain(..drop_count);
+                    bridge.reset();
                 }
                 if engine.process(&mut frames[..n]) {
                     meter.report_limit();
@@ -298,12 +388,23 @@ pub fn run(
                 if prefilling && queue.len() >= PREFILL {
                     prefilling = false;
                 }
+                if !prefilling {
+                    bridge.prepare(queue.len(), space);
+                }
+                let mut missing = 0usize;
                 let target_gain = volume.gain();
                 for bytes in playback.bytes[..space * 8].as_chunks_mut::<8>().0 {
                     let frame = if prefilling {
-                        [0.; 2]
+                        None
                     } else {
-                        queue.pop_front().unwrap_or([0.; 2])
+                        bridge.sample(&mut queue)
+                    };
+                    let frame = match frame {
+                        Some(frame) => frame,
+                        None => {
+                            missing += 1;
+                            [0.; 2]
+                        }
                     };
                     let frame = master.apply(frame, target_gain);
                     #[cfg(test)]
@@ -314,8 +415,15 @@ pub fn run(
                     bytes[..4].copy_from_slice(&frame[0].to_le_bytes());
                     bytes[4..].copy_from_slice(&frame[1].to_le_bytes());
                 }
-                if queue.is_empty() {
+                #[cfg(test)]
+                if started.elapsed() > Duration::from_millis(500) {
+                    use std::sync::atomic::Ordering::Relaxed;
+                    RENDER_TOTAL.fetch_add(space, Relaxed);
+                    RENDER_MISSING.fetch_add(missing, Relaxed);
+                }
+                if missing > 0 {
                     prefilling = true;
+                    bridge.reset();
                 }
                 playback
                     .render
@@ -323,7 +431,15 @@ pub fn run(
                     .map_err(err)?;
             }
             // Timeout also permits stop and reconnection when playback is idle.
-            let _ = playback.event.wait_for_event(30);
+            // Capture and playback wake independently. Waiting only for the
+            // render event can postpone new capture packets by a full period.
+            unsafe {
+                WaitForMultipleObjects(
+                    &[capture_event.as_handle(), playback.event.as_handle()],
+                    false,
+                    20,
+                );
+            }
         }
     })();
     let _ = capture.stop_stream();
@@ -405,6 +521,10 @@ fn windows_hardware_preview() {
         let mut peaks = [0f32; 4];
         let mut output_peaks = [0f32; 4];
         RENDER_PEAK.store(0, Relaxed);
+        RENDER_TOTAL.store(0, Relaxed);
+        RENDER_MISSING.store(0, Relaxed);
+        CAPTURE_DISCONTINUITIES.store(0, Relaxed);
+        QUEUE_DROPS.store(0, Relaxed);
         let mut stage = 0usize;
         while start.elapsed() < Duration::from_millis(3650) && !worker.is_finished() {
             let elapsed = start.elapsed().as_millis();
@@ -479,6 +599,15 @@ fn windows_hardware_preview() {
             );
         }
         eprintln!("master-adjusted output peaks: {output_peaks:?}");
+        let frames = RENDER_TOTAL.load(Relaxed);
+        let missing = RENDER_MISSING.load(Relaxed);
+        let capture_gaps = CAPTURE_DISCONTINUITIES.load(Relaxed);
+        let dropped = QUEUE_DROPS.load(Relaxed);
+        eprintln!("capture discontinuities: {capture_gaps}, queue drops: {dropped}");
+        eprintln!(
+            "render continuity: {missing} / {frames} frames missing ({:.2}%)",
+            missing as f64 / frames.max(1) as f64 * 100.0
+        );
         thread::sleep(Duration::from_millis(200));
     }
 }
