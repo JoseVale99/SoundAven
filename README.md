@@ -58,6 +58,12 @@ cargo run --release --locked
 
 ## Using SoundAven
 
+### Now playing
+
+The spectrum header shows the title and artist shared by a desktop player over MPRIS. Hover over the title for the full text. Previous, play or pause, and next are available when the player supports them. An active player takes priority over paused players. The header follows the desktop session, so the track may come from a different output than the one being equalized.
+
+SoundAven listens for changes on the session bus. It does not identify tracks from audio, fetch artwork or save a listening history. Without a supported player sharing a title, the regular spectrum header stays visible.
+
 ### Portable and automatic presets
 
 Use Import or Export next to the preset picker to share a versioned SoundAven JSON file. Imports validate every setting and use a new name if a preset already exists; they never apply automatically to your live mix. Choose a saved preset and use **Use profile for this output** to recall it when that device is routed again. The explicitly remembered session takes precedence when starting the app. Pausing or restarting the engine on the same physical output preserves the current EQ. Automatic presets apply only to actual subsequent output changes, and unsaved edits take precedence. The output dropdown can pin an available device while the engine runs, or choose Auto to follow the default routing policy. The spectrum indicates actual peak limiter intervention; reduce preamp if it appears repeatedly.

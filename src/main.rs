@@ -25,6 +25,7 @@ enum CloseChoice {
 use iced::widget::column;
 mod audio;
 mod look;
+mod media;
 mod routing;
 mod service;
 mod spectrum;
@@ -39,6 +40,7 @@ use timbryx_dsp::Settings;
 type Worker = (audio::Controls, thread::JoinHandle<Result<(), String>>);
 #[derive(Default)]
 struct App {
+    player: Option<Arc<media::Player>>,
     tray_ready: bool,
     updates: Option<tray::Updates>,
     minimized: bool,
@@ -133,6 +135,8 @@ const PROFILE_SEARCH_ID: &str = "soundaven-profile-search";
 
 #[derive(Debug, Clone)]
 enum Msg {
+    Media(Option<Arc<media::Player>>),
+    MediaAction(media::Action),
     Tray(tray::Event),
     Focused(window::Id),
     Resized(f32),
@@ -424,6 +428,8 @@ impl App {
         }
         match m {
             Msg::Window(_) | Msg::Tray(_) | Msg::Focused(_) | Msg::CloseChoice(_) => {}
+            Msg::Media(player) => self.player = player,
+            Msg::MediaAction(_) => {}
             Msg::Resized(height) => self.height = height,
             Msg::Name(v) => self.name = v.chars().take(48).collect(),
             Msg::Menu(open) => self.menu_open = open,
@@ -908,6 +914,7 @@ impl App {
             && !matches!(
                 m,
                 Msg::Tick
+                    | Msg::Media(_)
                     | Msg::Resized(_)
                     | Msg::Focused(_)
                     | Msg::Outputs(_)
@@ -919,6 +926,13 @@ impl App {
         }
         let before = self.tray_state();
         match m {
+            Msg::MediaAction(action) => {
+                return self
+                    .player
+                    .as_ref()
+                    .map(|p| p.command(action))
+                    .unwrap_or_default();
+            }
             Msg::OpenProfilePicker if !self.profile_dialog && self.draft.is_none() => {
                 self.update(Msg::OpenProfilePicker);
                 return iced::widget::operation::focus(PROFILE_SEARCH_ID);
@@ -1396,6 +1410,13 @@ impl App {
                         let bg = look::hex(colors[0]).unwrap();
                         let accent = look::hex(colors[2]).unwrap();
                         let fg = look::hex(colors[1]).unwrap();
+                        if self.all_themes {
+                            cards = cards.push(
+                                palette_tile(name, bg, fg, accent, selected)
+                                    .on_press(Msg::Style(i)),
+                            );
+                            continue;
+                        }
                         cards = cards.push(
                             button(
                                 column![
@@ -1713,6 +1734,10 @@ impl App {
                 .spacing(3),
             );
         }
+        let media_header = self.player.as_ref().map_or_else(
+            || text(t("SPECTRUM", "ESPECTRO")).size(12).width(Fill).into(),
+            |p| p.view(self.look.es, self.palette().primary),
+        );
         let bars = canvas(plot::Spectrum(self.bands)).width(Fill).height(Fill);
         let name = self.name.trim();
         let can_save = self.can_store_profile();
@@ -1794,8 +1819,8 @@ impl App {
             container(
                 column![
                     row![
-                        text(t("SPECTRUM", "ESPECTRO")).size(12).width(Fill),
-                        (active && self.limit_seen.is_some()).then(|| {
+                        media_header,
+                        row![(active && self.limit_seen.is_some()).then(|| {
                             tooltip(
                                 text(t("Limiter active", "Limitador activo")).size(12)
                                     .style(|theme: &Theme| iced::widget::text::Style {
@@ -1807,7 +1832,7 @@ impl App {
                                 )).size(12),
                                 tooltip::Position::Bottom,
                             ).style(container::rounded_box)
-                        }),
+                        })].width(118),
                         text(if active && self.peak > 0.00001 {
                             format!(
                                 "RMS   {:.1}    /    Peak   {:.1} dBFS",
@@ -1819,7 +1844,7 @@ impl App {
                         } else {
                             t("Engine off", "Motor apagado").into()
                         })
-                        .size(13)
+                        .size(13).width(225).align_x(iced::Right)
                     ].spacing(10).align_y(Center),
                     bars
                 ]
@@ -1952,6 +1977,61 @@ impl App {
         .into()
     }
 }
+// Keep the full gallery cheap to scroll on the CPU renderer. Only featured
+// themes and the editor need a miniature mixer and its own canvas.
+fn palette_tile(
+    name: &'static str,
+    bg: iced::Color,
+    fg: iced::Color,
+    accent: iced::Color,
+    selected: bool,
+) -> Button<'static, Msg> {
+    let sample = container(
+        row![
+            text("Aa").size(19).color(fg),
+            text("●").size(14).color(accent)
+        ]
+        .spacing(8)
+        .align_y(Center),
+    )
+    .center_x(68)
+    .center_y(44)
+    .style(move |_| container::Style {
+        background: Some(bg.into()),
+        border: iced::Border::default()
+            .rounded(8)
+            .width(1.)
+            .color(fg.scale_alpha(0.2)),
+        ..Default::default()
+    });
+    button(
+        row![
+            sample,
+            text(name).size(15),
+            Space::new().width(Fill),
+            selected.then(|| text("✓"))
+        ]
+        .align_y(Center)
+        .spacing(12),
+    )
+    .padding(8)
+    .width(Fill)
+    .style(move |theme, status| {
+        if selected || status != button::Status::Active {
+            let mut style = soft(theme, status);
+            if selected {
+                style.border = style.border.width(1.).color(theme.palette().primary);
+            }
+            style
+        } else {
+            button::Style {
+                text_color: theme.palette().text,
+                ..Default::default()
+            }
+        }
+    })
+}
+
 // A compact miniature of the mixer, not a second running spectrum.
 fn theme_preview<'a>(colors: &[&str; 3]) -> Element<'a, Msg> {
     let bg = look::hex(colors[0]).unwrap_or(iced::Color::BLACK);
@@ -2056,6 +2136,7 @@ fn main() -> iced::Result {
             };
             iced::Subscription::batch([
                 meter,
+                media::subscription(),
                 window::events().filter_map(|(id, event)| match event {
                     window::Event::Resized(size) => Some(Msg::Resized(size.height)),
                     window::Event::Focused => Some(Msg::Focused(id)),
@@ -2252,7 +2333,10 @@ mod tests {
         assert_eq!(a.routed.as_deref(), Some("speakers"));
         assert_eq!(a.s.pre, -10);
         assert_ne!(a.s, a.saved_s);
-        assert!(a.status.contains("unsaved"));
+        assert!(
+            a.status
+                .contains(if a.look.es { "sin guardar" } else { "unsaved" })
+        );
         a.update(Msg::Select("Rock".into()));
         tx.send(routing::Event::Output(Some("speakers".into())))
             .unwrap();
@@ -2363,6 +2447,10 @@ mod tests {
             assert!(status.success());
             return;
         }
+        let first_launch = App::new();
+        assert_eq!(first_launch.theme().palette().primary, brand::orange());
+        drop(first_launch);
+
         let mut a = App::default();
         a.bank = profiles::read().unwrap();
         assert_eq!(a.bank.len(), 12);
@@ -2455,7 +2543,9 @@ mod tests {
         a.update(Msg::Apply);
         assert!(a.draft.is_none());
         assert!(a.look.manual);
-        assert_eq!(Look::load(), a.look);
+        let reopened = App::new();
+        assert_ne!(reopened.theme().palette().primary, brand::orange());
+        assert_eq!(reopened.look, a.look);
         a.update(Msg::Open);
         a.update(Msg::Style(2));
         a.update(Msg::Cancel);

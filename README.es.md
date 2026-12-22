@@ -18,6 +18,12 @@ Ejecuta `cargo run --release --locked`. Baja el volumen. SoundAven enciende el m
 
 Comprueba que aparezca **Procesando audio** y que el espectro se mueva. Si indica **Esperando audio**, selecciona SoundAven en la salida del reproductor. Mantén la reproducción del propio SoundAven en la salida física. Desmarca Bypass para escuchar los ajustes.
 
+## En reproducción
+
+La cabecera del espectro muestra el título y el artista que comparte un reproductor del escritorio mediante MPRIS. Pasa el cursor sobre el título para leer el texto completo. Los botones permiten retroceder, reproducir, pausar o avanzar según las funciones del reproductor. Una pista en reproducción tiene prioridad sobre una en pausa. La información procede del escritorio y puede corresponder a otra salida de audio.
+
+SoundAven escucha cambios en el bus de sesión. No identifica canciones a partir del audio, descarga portadas ni guarda el historial. Si ningún reproductor compatible comparte un título, se mantiene la cabecera habitual del espectro.
+
 ## Perfiles portátiles y por dispositivo
 
 Importa y exporta perfiles JSON de SoundAven desde el selector de perfiles. Se validan los ajustes y se genera otro nombre si ya existe; el perfil importado no altera el audio hasta seleccionarlo. Selecciona un perfil guardado y pulsa **Usar perfil en esta salida** para recuperarlo automáticamente al conectar el dispositivo. La sesión recordada tiene prioridad al abrir la app. Pausar o reactivar el motor en la misma salida física conserva el ecualizador actual. Los perfiles automáticos solo se aplican al cambiar realmente de salida y los cambios sin guardar tienen prioridad. Elige cualquier salida disponible con el motor activo o usa Auto para volver a la selección automática. Si el limitador reduce picos, aparece un aviso; baja la preamplificación si persiste.
