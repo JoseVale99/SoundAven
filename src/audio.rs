@@ -1,5 +1,98 @@
-use std::{process::Command, sync::Arc, sync::mpsc::Receiver};
-use timbryx_dsp::{Engine, Settings};
+use std::{
+    process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU32, Ordering::SeqCst},
+    },
+};
+use timbryx_dsp::{Engine, Gains, Settings};
+
+// Single writer, single consumer. A generation around the atomic fields
+// prevents torn settings; the data thread skips an in-progress edit.
+struct Mailbox {
+    open: AtomicBool,
+    generation: AtomicU32,
+    words: [AtomicU32; 42],
+}
+pub struct Controls(Arc<Mailbox>);
+pub struct Pending(Arc<Mailbox>, u32);
+
+pub fn controls(initial: Settings) -> (Controls, Pending) {
+    let mailbox = Arc::new(Mailbox {
+        open: AtomicBool::new(true),
+        generation: AtomicU32::new(0),
+        words: std::array::from_fn(|_| AtomicU32::new(0)),
+    });
+    let tx = Controls(mailbox.clone());
+    tx.set(initial);
+    (tx, Pending(mailbox, 0))
+}
+impl Controls {
+    pub fn set(&self, next: Settings) {
+        let mut words = [0; 42];
+        words[0] = next.gain.len() as u32;
+        for (word, gain) in words[1..32].iter_mut().zip(next.gain.iter()) {
+            *word = *gain as i32 as u32;
+        }
+        for (word, fx) in words[32..37].iter_mut().zip(next.fx) {
+            *word = u32::from(fx);
+        }
+        words[37] = next.pre as i32 as u32;
+        words[38] = u32::from(next.freq);
+        words[39] = u32::from(next.q);
+        words[40] = next.peak as i32 as u32;
+        words[41] = u32::from(next.bypass);
+        self.0.generation.fetch_add(1, SeqCst);
+        for (dst, value) in self.0.words.iter().zip(words) {
+            dst.store(value, SeqCst);
+        }
+        self.0.generation.fetch_add(1, SeqCst);
+    }
+}
+impl Drop for Controls {
+    fn drop(&mut self) {
+        self.0.open.store(false, SeqCst);
+    }
+}
+impl Pending {
+    pub(crate) fn take(&mut self) -> Option<Option<Settings>> {
+        if !self.0.open.load(SeqCst) {
+            return None;
+        }
+        let first = self.0.generation.load(SeqCst);
+        if first == self.1 || first & 1 != 0 {
+            return Some(None);
+        }
+        let words = self.0.words.each_ref().map(|w| w.load(SeqCst));
+        if self.0.generation.load(SeqCst) != first {
+            return Some(None);
+        }
+        let mut gain = match words[0] {
+            10 => Gains::Ten([0; 10]),
+            15 => Gains::Fifteen([0; 15]),
+            31 => Gains::Third([0; 31]),
+            _ => return Some(None),
+        };
+        for (dst, value) in gain.iter_mut().zip(&words[1..32]) {
+            *dst = *value as i16;
+        }
+        let mut fx = [0; 5];
+        for (dst, value) in fx.iter_mut().zip(&words[32..37]) {
+            *dst = *value as u8;
+        }
+        self.1 = first;
+        Some(Some(Settings {
+            gain,
+            fx,
+            pre: words[37] as i16,
+            freq: words[38] as u16,
+            q: words[39] as u16,
+            peak: words[40] as i16,
+            bypass: words[41] != 0,
+        }))
+    }
+}
+
 pub fn devices() -> Result<Vec<String>, String> {
     let dump = Command::new("pw-dump")
         .output()
@@ -69,7 +162,7 @@ impl Routes {
 #[cfg(target_os = "linux")]
 pub fn run(
     device: &str,
-    rx: Receiver<Settings>,
+    rx: Pending,
     meter: Arc<crate::spectrum::Meter>,
     notify: Option<(std::sync::mpsc::Sender<crate::routing::Event>, bool)>,
 ) -> Result<(), String> {
@@ -79,13 +172,19 @@ pub fn run(
         current: Option<CString>,
         notify: Option<std::sync::mpsc::Sender<crate::routing::Event>>,
         router: Option<mpsc::Sender<Option<String>>>,
+        open: Arc<Mailbox>,
+    }
+    // PipeWire owns the DSP exclusively on the playback data thread.
+    // State is independent and only touched by the main-loop callbacks.
+    struct Dsp {
         engine: Engine,
-        rx: Receiver<Settings>,
+        rx: Pending,
         meter: Arc<crate::spectrum::Meter>,
     }
     unsafe extern "C" {
         fn timbryx_run(
             user: *mut c_void,
+            audio_user: *mut c_void,
             process: extern "C" fn(*mut c_void, *mut f32, u32),
             poll: extern "C" fn(*mut c_void) -> i32,
             device: extern "C" fn(
@@ -153,21 +252,13 @@ pub fn run(
     // The loop owns the State exclusively and dispatches synchronously until teardown.
     extern "C" fn poll(ptr: *mut c_void) -> i32 {
         let state = unsafe { &mut *ptr.cast::<State>() };
-        let mut last = None;
-        for _ in 0..32 {
-            match state.rx.try_recv() {
-                Ok(s) => last = Some(s),
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(_) => return 0,
-            }
-        }
-        if let Some(s) = last {
-            state.engine.configure(s)
-        }
-        1
+        i32::from(state.open.open.load(SeqCst))
     }
     extern "C" fn process(ptr: *mut c_void, data: *mut f32, n: u32) {
-        let state = unsafe { &mut *ptr.cast::<State>() };
+        let state = unsafe { &mut *ptr.cast::<Dsp>() };
+        if let Some(Some(settings)) = state.rx.take() {
+            state.engine.configure(settings);
+        }
         // pw.c supplies n writable interleaved F32 stereo frames, offset zero.
         let frames = unsafe { std::slice::from_raw_parts_mut(data.cast::<[f32; 2]>(), n as usize) };
         state.engine.process(frames);
@@ -197,6 +288,9 @@ pub fn run(
             .filter(|(_, on)| *on)
             .map(|(tx, _)| crate::routing::start(tx.clone())),
         notify: notify.map(|(tx, _)| tx),
+        open: rx.0.clone(),
+    };
+    let mut dsp = Dsp {
         engine: Engine::default(),
         rx,
         meter,
@@ -207,6 +301,7 @@ pub fn run(
         let r = unsafe {
             timbryx_run(
                 (&raw mut state).cast(),
+                (&raw mut dsp).cast(),
                 process,
                 poll,
                 change,
@@ -250,7 +345,7 @@ pub fn run(
 #[cfg(not(target_os = "linux"))]
 pub fn run(
     _: &str,
-    _: Receiver<Settings>,
+    _: Pending,
     _: Arc<crate::spectrum::Meter>,
     _: Option<(std::sync::mpsc::Sender<crate::routing::Event>, bool)>,
 ) -> Result<(), String> {
@@ -260,6 +355,52 @@ pub fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn controls_coalesce_to_the_latest_edit_without_waiting() {
+        let (tx, mut rx) = controls(Settings::default());
+        for pre in -12..=12 {
+            tx.set(Settings {
+                pre,
+                ..Default::default()
+            });
+        }
+        tx.0.generation.fetch_add(1, SeqCst);
+        assert_eq!(rx.take(), Some(None));
+        tx.0.generation.fetch_add(1, SeqCst);
+        assert_eq!(rx.take().unwrap().unwrap().pre, 12);
+        assert_eq!(rx.take(), Some(None));
+        drop(tx);
+        assert_eq!(rx.take(), None);
+    }
+
+    #[test]
+    fn control_snapshot_never_mixes_two_presets() {
+        let left = Settings {
+            gain: Gains::Ten([-4; 10]),
+            pre: -4,
+            fx: [10; 5],
+            ..Default::default()
+        };
+        let right = Settings {
+            gain: Gains::Third([6; 31]),
+            pre: 6,
+            fx: [90; 5],
+            ..Default::default()
+        };
+        let (tx, mut rx) = controls(left);
+        let writer = std::thread::spawn(move || {
+            for i in 0..20000 {
+                tx.set(if i % 2 == 0 { left } else { right });
+            }
+        });
+        while let Some(snapshot) = rx.take() {
+            if let Some(s) = snapshot {
+                assert!(s == left || s == right);
+            }
+        }
+        writer.join().unwrap();
+    }
+
     #[test]
     fn unplug_and_return() {
         let mut routes = Routes {

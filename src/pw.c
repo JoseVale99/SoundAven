@@ -6,7 +6,8 @@
 #include <spa/param/audio/format-utils.h>
 
 // One producer (capture) and one consumer (control loop). On all versions
-// capture runs on the data thread. Publish complete frames before advancing
+// capture runs on the data thread; modern PipeWire also runs playback there.
+// Publish complete frames before advancing
 // write_pos and release slots only after playback has copied their contents.
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "Audio indices must be lock-free");
 #define CAP 8192
@@ -16,11 +17,11 @@ struct bridge {
     atomic_uint read_pos, write_pos;
     int error;
     bool changed, failed, initial, has_requested;
-    const struct spa_io_position *position;
+    _Atomic(const struct spa_io_position *) position;
     int sync_seq;
     void (*player)(void *);
     void (*device)(void *,uint32_t,const char *,const char *,const char *,int);
-    void *user;
+    void *user, *audio_user;
     void (*process)(void *,float *,unsigned);
 };
 static void state(void *p, enum pw_stream_state old, enum pw_stream_state now, const char *error) {
@@ -92,7 +93,7 @@ static bool supports_requested(void) {
 static void output_io(void *p,uint32_t id,void *area,uint32_t size) {
     struct bridge *b=p;
     if (id==SPA_IO_Position)
-        b->position=size>=sizeof(struct spa_io_clock) ? area : NULL;
+        atomic_store_explicit(&b->position,size>=sizeof(struct spa_io_clock) ? area : NULL,memory_order_release);
 }
 static void playback(void *p) {
     struct bridge *b=p;
@@ -103,7 +104,8 @@ static void playback(void *p) {
 #if PW_CHECK_VERSION(0,3,50)
     if (b->has_requested) frames=buf->requested;
 #endif
-    if (!frames && b->position) frames=b->position->clock.duration;
+    const struct spa_io_position *position=atomic_load_explicit(&b->position,memory_order_acquire);
+    if (!frames && position) frames=position->clock.duration;
     unsigned n=SPA_MIN(d->maxsize/8,frames ? frames : 256);
     if (!d->data) n=0;
     unsigned r=atomic_load_explicit(&b->read_pos,memory_order_relaxed);
@@ -113,7 +115,7 @@ static void playback(void *p) {
         memcpy((char*)d->data+i*8,b->fifo[(r+i)%CAP],8);
     atomic_store_explicit(&b->read_pos,r+take,memory_order_release);
     if (n>take) memset((char*)d->data+take*8,0,(n-take)*8);
-    if (n) b->process(b->user,d->data,n);
+    if (n) b->process(b->audio_user,d->data,n);
     d->chunk->offset=0; d->chunk->stride=8; d->chunk->size=n*8;
     buf->size=n;
     pw_stream_queue_buffer(b->out,buf);
@@ -121,14 +123,14 @@ static void playback(void *p) {
 static const struct pw_stream_events input={PW_VERSION_STREAM_EVENTS,.state_changed=state,.process=capture};
 static const struct pw_stream_events output={PW_VERSION_STREAM_EVENTS,.state_changed=out_state,.io_changed=output_io,.process=playback};
 static void init_pw(void) { pw_init(NULL,NULL); }
-int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_user)(void*),
+int timbryx_run(void *user,void *audio_user,void (*process)(void*,float*,unsigned),int (*poll_user)(void*),
                 void (*device)(void*,uint32_t,const char*,const char*,const char*,int),
                 const char *(*target)(void*),void (*player)(void*)) {
     static pthread_once_t init=PTHREAD_ONCE_INIT;
     pthread_once(&init,init_pw);
     struct pw_loop *loop=pw_loop_new(NULL);
     if (!loop) return -ENOMEM;
-    struct bridge b={.has_requested=supports_requested(),.user=user,.process=process,.device=device,.player=player,.initial=true};
+    struct bridge b={.has_requested=supports_requested(),.user=user,.audio_user=audio_user,.process=process,.device=device,.player=player,.initial=true};
     pw_loop_enter(loop);
     b.in=pw_stream_new_simple(loop,"Timbryx",pw_properties_new(
         PW_KEY_NODE_NAME,"timbryx",PW_KEY_NODE_DESCRIPTION,"Timbryx",
@@ -144,7 +146,7 @@ int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_use
     struct spa_hook reg_hook={0},core_hook={0};
     if (!b.in) b.error=-ENOMEM;
     // Deferred capture can stop after idle on 0.3.48 and 0.3.65. Only copy
-    // the input frames on the data thread. DSP stays on the control loop.
+    // the input frames on the data thread. Modern playback runs there too.
     enum pw_stream_flags flags=PW_STREAM_FLAG_MAP_BUFFERS|PW_STREAM_FLAG_RT_PROCESS;
     if (!b.error) b.error=pw_stream_connect(b.in,PW_DIRECTION_INPUT,PW_ID_ANY,flags,&fmt,1);
     if (!b.error) {
@@ -189,7 +191,8 @@ int timbryx_run(void *user,void (*process)(void*,float*,unsigned),int (*poll_use
             PW_KEY_NODE_LATENCY,"256/48000",NULL),&output,&b);
         if (!b.out) {b.error=-ENOMEM;break;}
         if (pw_stream_connect(b.out,PW_DIRECTION_OUTPUT,PW_ID_ANY,
-              PW_STREAM_FLAG_MAP_BUFFERS|PW_STREAM_FLAG_AUTOCONNECT|PW_STREAM_FLAG_DONT_RECONNECT,&fmt,1)<0)
+              PW_STREAM_FLAG_MAP_BUFFERS|PW_STREAM_FLAG_AUTOCONNECT|PW_STREAM_FLAG_DONT_RECONNECT|
+              (b.has_requested ? PW_STREAM_FLAG_RT_PROCESS : 0),&fmt,1)<0)
             b.failed=true;
     }
     int result=b.error;

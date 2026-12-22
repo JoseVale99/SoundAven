@@ -20,13 +20,10 @@ use look::{Look, STYLES, action, soft};
 use std::{
     sync::{Arc, atomic::Ordering, mpsc},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use timbryx_dsp::Settings;
-type Worker = (
-    mpsc::SyncSender<Settings>,
-    thread::JoinHandle<Result<(), String>>,
-);
+type Worker = (audio::Controls, thread::JoinHandle<Result<(), String>>);
 #[derive(Default)]
 struct App {
     tray_ready: bool,
@@ -45,12 +42,12 @@ struct App {
     route_events: Option<mpsc::Receiver<routing::Event>>,
     device: Option<String>,
     worker: Option<Worker>,
-    dirty: bool,
     meter: Arc<spectrum::Meter>,
     cursor: usize,
     bands: [f32; spectrum::BANDS],
     rms: f32,
     peak: f32,
+    signal_seen: Option<Instant>,
     status: String,
     remembered: [u8; 5],
     look: Look,
@@ -169,6 +166,7 @@ impl App {
             self.route_events = None;
             self.routed = None;
             self.peak = 0.;
+            self.signal_seen = None;
             self.meter = Default::default();
             self.cursor = 0;
             self.bands.fill(0.);
@@ -287,17 +285,26 @@ impl App {
                     }
                 }
 
-                if self.dirty
-                    && let Some((tx, _)) = &self.worker
-                {
-                    self.dirty = tx.try_send(self.s).is_err()
-                }
                 self.peak = f32::from_bits(self.meter.peak.swap(0, Ordering::Relaxed));
+                if self.peak > 0.00001 {
+                    self.signal_seen = Some(Instant::now());
+                } else if self
+                    .signal_seen
+                    .is_some_and(|seen| !recent_signal(seen, Instant::now()))
+                {
+                    self.signal_seen = None;
+                }
                 if self.showing_meter() {
                     let (bands, rms) = self.meter.read(&mut self.cursor);
                     self.rms = rms;
                     for (v, next) in self.bands.iter_mut().zip(bands) {
-                        *v = next.max(*v * 0.65);
+                        *v = next.max(
+                            *v * if self.signal_seen.is_some() {
+                                0.79
+                            } else {
+                                0.65
+                            },
+                        );
                         if *v < 0.0001 {
                             *v = 0.;
                         }
@@ -337,10 +344,9 @@ impl App {
                 if self.worker.is_some() {
                     self.stop()
                 } else if let Some(d) = self.device.clone() {
-                    let (tx, rx) = mpsc::sync_channel(1);
+                    let (tx, rx) = audio::controls(self.s);
                     let meter = self.meter.clone();
                     self.status.clear();
-                    let _ = tx.send(self.s);
                     let (events, receiver) = mpsc::channel();
                     self.route_events = Some(receiver);
                     let automatic = !self.look.manual;
@@ -360,7 +366,7 @@ impl App {
                 self.s = s;
                 self.status.clear();
                 if let Some((tx, _)) = &self.worker {
-                    self.dirty = tx.try_send(s).is_err();
+                    tx.set(s);
                 }
             }
             Msg::Save => {
@@ -759,13 +765,10 @@ impl App {
                 .size(15),
                 text(if s.bypass {
                     t("Bypass · original audio", "Bypass · audio original")
-                } else if self.peak > 0.00001 {
+                } else if self.signal_seen.is_some() {
                     t("Processing audio", "Procesando audio")
                 } else {
-                    t(
-                        "Waiting for audio · choose Timbryx in the player",
-                        "Sin señal · elige Timbryx en el reproductor",
-                    )
+                    t("Waiting for audio", "Esperando audio")
                 })
                 .color(self.palette().primary)
                 .size(12)
@@ -1034,6 +1037,10 @@ impl App {
         .into()
     }
 }
+fn recent_signal(seen: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(seen) < Duration::from_millis(750)
+}
+
 fn main() -> iced::Result {
     let mut args = std::env::args().skip(1);
     match args.next().as_deref() {
@@ -1068,15 +1075,13 @@ fn main() -> iced::Result {
         .title("Timbryx")
         .theme(|a: &App, _: window::Id| a.theme().clone())
         .subscription(|app: &App| {
-            // Let static menus and theme previews sleep. Pending DSP edits
-            // still retry even while a menu is open or the window is hidden.
-            let meter = if (app.minimized || app.draft.is_some() || app.menu_open) && !app.dirty {
+            // Let static menus and theme previews sleep. The audio engine
+            // consumes settings independently of the window and meter.
+            let meter = if app.minimized || app.draft.is_some() || app.menu_open {
                 iced::Subscription::none()
             } else if app.worker.is_some() {
-                iced::time::every(Duration::from_millis(if app.dirty {
-                    12
-                } else if app.showing_meter() {
-                    60
+                iced::time::every(Duration::from_millis(if app.showing_meter() {
+                    if app.signal_seen.is_some() { 33 } else { 60 }
                 } else {
                     500
                 }))
@@ -1103,17 +1108,25 @@ fn main() -> iced::Result {
 mod tests {
     use super::*;
     #[test]
+    fn short_silence_does_not_flash_the_no_audio_state() {
+        let start = Instant::now();
+        assert!(recent_signal(start, start + Duration::from_millis(60)));
+        assert!(recent_signal(start, start + Duration::from_millis(749)));
+        assert!(!recent_signal(start, start + Duration::from_millis(750)));
+    }
+
+    #[test]
     fn menu_and_settings_suspend_visuals_only() {
         let mut app = App::default();
         app.window = Some(window::Id::unique());
         app.bank = profiles::factory();
-        let (tx, rx) = mpsc::sync_channel(1);
+        let (tx, mut rx) = audio::controls(app.s);
         app.worker = Some((tx, thread::spawn(|| Ok(()))));
         app.update(Msg::Menu(true));
         assert!(!app.showing_meter());
         app.update(Msg::Select("Electronic".into()));
         assert!(app.showing_meter());
-        assert_eq!(rx.try_recv().unwrap(), app.bank["Electronic"]);
+        assert_eq!(rx.take().unwrap().unwrap(), app.bank["Electronic"]);
         app.update(Msg::Open);
         let old = app.theme().palette();
         app.update(Msg::Style(1));
@@ -1123,9 +1136,9 @@ mod tests {
         assert_eq!(app.theme().palette(), old);
         for n in [31, 15, 10, 15, 31] {
             app.update(Msg::Bands(n));
-            assert_eq!(rx.try_recv().unwrap().gain.len(), n);
+            assert_eq!(rx.take().unwrap().unwrap().gain.len(), n);
             app.update(Msg::Bands(n));
-            assert!(rx.try_recv().is_err());
+            assert!(rx.take() == Some(None));
         }
     }
     #[test]

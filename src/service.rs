@@ -1,5 +1,5 @@
 use super::{audio, path};
-use std::{io, sync::mpsc, thread, time::Duration};
+use std::{io, thread, time::Duration};
 use timbryx_dsp::Settings;
 fn profile() -> io::Result<Settings> {
     let bytes = match std::fs::read(path()) {
@@ -19,16 +19,15 @@ pub fn serve(target: Option<String>) -> Result<(), String> {
         .or_else(|| devices.first().cloned())
         .filter(|d| devices.contains(d))
         .ok_or("Output unavailable")?;
-    let (tx, rx) = mpsc::sync_channel(1);
     let mut current = profile().map_err(|e| e.to_string())?;
-    tx.send(current).map_err(|e| e.to_string())?;
+    let (tx, rx) = audio::controls(current);
     let worker = thread::spawn(move || audio::run(&device, rx, Default::default(), None));
     while !worker.is_finished() {
         thread::sleep(Duration::from_millis(300));
         if let Ok(next) = profile()
             && next != current
-            && tx.try_send(next).is_ok()
         {
+            tx.set(next);
             current = next
         }
     }

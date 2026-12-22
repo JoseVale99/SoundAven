@@ -134,3 +134,11 @@ Fedora 45, KWin Wayland en una pantalla virtual privada de 1200 × 800, ventana 
 Con WAYLAND_DEBUG se midió el intervalo entre soltar el botón de cada modo y el siguiente wl_surface.commit de la ventana. Los seis valores fueron 7,4, 7,5, 13,6, 8,1, 8,1 y 27,9 ms. Esta referencia puede incluir cuadros del espectro. No mide la presentación física ni la latencia del audio. En tres segundos de reproducción se registraron 16 ticks de CPU para Timbryx (5,3 % de un núcleo a 100 Hz).
 
 Se abrió Configuración, se seleccionó Aurora y se retiró el puntero con el audio activo. En tres segundos se contaron cero envíos de cuadros de la ventana y cuatro ticks de CPU (1,3 % de un núcleo). Dos capturas comparadas con la métrica AE dieron cero píxeles distintos. Al volver al mezclador y apagar el motor el reproductor regresó a la salida original.
+
+### Procesamiento en tiempo real y respuesta del mezclador · 21 de diciembre de 2026
+
+- En la sesión Fedora inicial (previo binario de depuración) el contador de errores de `timbryx.output` pasó de 267 a 276. Con dev8 optimizado, pasó de 93 a 97 en otra ventana de medición.
+- El callback de reproducción de PipeWire moderno ahora procesa en su hilo de datos, con estado DSP independiente del bucle de control; PipeWire antiguo mantiene la ruta de reproducción diferida. Los controles publican la configuración más reciente por instantánea atómica y no dependen del repintado. Se mantiene el fundido de filtros, el límite de pico y el quantum solicitado.
+- Prueba comparativa privada a 48 kHz con un tono continuo y cambios de perfil en 10, 15 y 31 bandas: dev8 terminó con 20 errores de salida y el candidato terminó con 0; ambos registraron 528 000 tramas y ningún bloque completamente silencioso en las 1687 ventanas interiores medidas. El contador no acredita latencia acústica ni ausencia absoluta de microcortes.
+- El candidato en el escritorio real de Fedora 45 informó 0 errores de salida durante la primera muestra tras encenderlo. La ventana muestra el espectro hasta 30 Hz con señal y conserva el estado durante silencios de menos de 750 ms; un fallo real de enrutamiento sigue mostrándose por separado. 20 pruebas Rust y Clippy sin advertencias.
+- No se han probado todavía otros equipos, versiones antiguas de PipeWire ni Windows con este cambio. No se publicaron paquetes.
