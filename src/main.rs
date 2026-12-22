@@ -55,6 +55,9 @@ struct App {
     remembered: [u8; 5],
     look: Look,
     draft: Option<Look>,
+    menu_open: bool,
+    theme: std::cell::OnceCell<Theme>,
+    names: std::cell::OnceCell<Vec<String>>,
 }
 #[derive(Debug, Clone)]
 enum Msg {
@@ -64,6 +67,8 @@ enum Msg {
     Window(Win),
     Name(String),
     Select(String),
+    Menu(bool),
+    Bands(usize),
     Store,
     Set(Settings),
     Device(String),
@@ -81,6 +86,42 @@ enum Msg {
     Cancel,
     Style(usize),
     Color(usize, String),
+}
+// Iced 0.14's software renderer damages centered pick-list text from
+// its baseline down. Draw the label top-aligned so both buffers repaint
+// the complete previous value, including when a preset becomes custom.
+fn selector<'a>(
+    options: &'a [String],
+    selected: Option<&'a String>,
+    placeholder: &'static str,
+    change: fn(String) -> Msg,
+) -> Element<'a, Msg> {
+    stack![
+        pick_list(options, selected, change)
+            .on_open(Msg::Menu(true))
+            .on_close(Msg::Menu(false))
+            .style(|theme, status| {
+                let mut style = pick_list::default(theme, status);
+                style.text_color = iced::Color::TRANSPARENT;
+                style.handle_color = theme.palette().primary;
+                style.border.radius = 8.into();
+                style
+            })
+            .text_size(15)
+            .width(Fill)
+            .padding(10),
+        container(
+            text(selected.map(String::as_str).unwrap_or(placeholder))
+                .size(15)
+                .wrapping(iced::widget::text::Wrapping::None)
+        )
+        .padding(iced::Padding::new(10.).right(34.))
+        .width(Fill)
+        .clip(true)
+    ]
+    .width(Fill)
+    .clip(true)
+    .into()
 }
 fn path() -> std::path::PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
@@ -134,15 +175,45 @@ impl App {
             self.rms = 0.;
         }
     }
+    fn theme(&self) -> &Theme {
+        self.theme.get_or_init(|| {
+            self.draft
+                .as_ref()
+                .and_then(Look::theme)
+                .or_else(|| self.look.theme())
+                .unwrap_or(Theme::TokyoNight)
+        })
+    }
+    fn showing_meter(&self) -> bool {
+        self.window.is_some() && !self.minimized && self.draft.is_none() && !self.menu_open
+    }
     fn update(&mut self, m: Msg) {
+        if matches!(
+            m,
+            Msg::Open | Msg::Cancel | Msg::Apply | Msg::Color(..) | Msg::Style(_)
+        ) {
+            self.theme.take();
+        }
+        if matches!(m, Msg::Open | Msg::Select(_) | Msg::Device(_)) {
+            self.menu_open = false;
+        }
         match m {
             Msg::Window(_) | Msg::Tray(_) | Msg::Focused(_) => {}
             Msg::Resized(height) => self.height = height,
             Msg::Name(v) => self.name = v.chars().take(48).collect(),
+            Msg::Menu(open) => self.menu_open = open,
+            Msg::Bands(n) => {
+                if matches!(n, 10 | 15 | 31) && self.s.gain.len() != n {
+                    self.update(Msg::Set(Settings {
+                        gain: self.s.gain.resized(n),
+                        ..self.s
+                    }));
+                }
+            }
             Msg::Select(n) => {
                 if let Some(s) = self.bank.get(&n).copied() {
                     self.update(Msg::Set(s));
-                    self.name = if profiles::factory().contains_key(&n) {
+                    self.name = if profiles::is_factory(&n) {
                         String::new()
                     } else {
                         n.clone()
@@ -155,6 +226,7 @@ impl App {
                 match profiles::save(&name, self.s) {
                     Ok(bank) => {
                         self.bank = bank;
+                        self.names.take();
                         self.selected = Some(name);
                         self.update(Msg::Save)
                     }
@@ -221,7 +293,7 @@ impl App {
                     self.dirty = tx.try_send(self.s).is_err()
                 }
                 self.peak = f32::from_bits(self.meter.peak.swap(0, Ordering::Relaxed));
-                if self.window.is_some() && !self.minimized {
+                if self.showing_meter() {
                     let (bands, rms) = self.meter.read(&mut self.cursor);
                     self.rms = rms;
                     for (v, next) in self.bands.iter_mut().zip(bands) {
@@ -278,6 +350,7 @@ impl App {
                     ))
                 }
             }
+            Msg::Set(s) if s == self.s => {}
             Msg::Set(s) => {
                 for (old, new) in self.remembered.iter_mut().zip(self.s.fx) {
                     if new != 0 {
@@ -315,7 +388,7 @@ impl App {
                     self.name = self
                         .selected
                         .clone()
-                        .filter(|n| !profiles::factory().contains_key(n))
+                        .filter(|n| !profiles::is_factory(n))
                         .unwrap_or_default();
                 }
                 None => self.status = "Invalid profile".into(),
@@ -324,6 +397,7 @@ impl App {
     }
     fn show(&mut self) -> Task<Msg> {
         // Wayland has no xdg_toplevel.unset_minimized. Recreate only the surface.
+        self.menu_open = false;
         let old = if std::mem::take(&mut self.minimized)
             && std::env::var_os("WAYLAND_DISPLAY").is_some()
         {
@@ -428,6 +502,23 @@ impl App {
                 .style(button::text)
                 .on_press(Msg::Window(w))
         };
+        let active = self.worker.is_some();
+        let power = button(canvas(plot::Power(active)).width(24).height(24))
+            .padding(8)
+            .style(move |t: &Theme, status| {
+                let mut style = if active {
+                    action(t, status)
+                } else {
+                    soft(t, status)
+                };
+                style.border = iced::Border::default()
+                    .rounded(20)
+                    .width(1.)
+                    .color(t.palette().primary.scale_alpha(0.65));
+                style.shadow = Default::default();
+                style
+            })
+            .on_press_maybe((active || self.device.is_some()).then_some(Msg::Toggle));
         let bar = row![
             tooltip(
                 control("×", Win::Close),
@@ -457,6 +548,20 @@ impl App {
             )
             .on_press(Msg::Window(Win::Drag))
             .on_double_click(Msg::Window(Win::Max)),
+            tooltip(
+                power,
+                text(match (self.look.es, active) {
+                    (true, true) => "Detener audio",
+                    (true, false) => "Iniciar audio",
+                    (false, true) => "Stop audio",
+                    (false, false) => "Start audio",
+                })
+                .size(13),
+                tooltip::Position::Left
+            )
+            .style(container::rounded_box)
+            .gap(6),
+            Space::new().width(12),
             button(if self.draft.is_some() {
                 if self.look.es { "Volver" } else { "Back" }
             } else if self.look.es {
@@ -474,10 +579,23 @@ impl App {
         ]
         .align_y(Center)
         .padding([8, 14]);
-        column![bar, rule::horizontal(1), self.body()].into()
+        // Only theme previews need a full-window background in the damage
+        // history. Keep the mixer's spectrum updates local to its panel.
+        let preview = self.draft.is_some();
+        container(column![bar, rule::horizontal(1), self.body()])
+            .width(Fill)
+            .height(Fill)
+            .style(move |t: &Theme| {
+                if preview {
+                    container::background(t.palette().background)
+                } else {
+                    container::Style::default()
+                }
+            })
+            .into()
     }
     fn palette(&self) -> iced::theme::Palette {
-        self.look.theme().unwrap_or(Theme::TokyoNight).palette()
+        self.theme().palette()
     }
     fn body(&self) -> Element<'_, Msg> {
         let t = |en, es| {
@@ -488,12 +606,12 @@ impl App {
             }
         };
         if let Some(d) = &self.draft {
-            let mut rows = Column::new().spacing(8);
+            let mut rows = Column::new().spacing(6);
             let mut choices = Row::new().spacing(10);
             for (i, (name, colors)) in STYLES.iter().enumerate() {
                 let bg = look::hex(colors[0]).unwrap();
                 let accent = look::hex(colors[2]).unwrap();
-                let selected = d.colors == colors.map(String::from);
+                let selected = d.colors.each_ref().map(String::as_str) == *colors;
                 choices = choices.push(
                     button(
                         column![
@@ -508,7 +626,7 @@ impl App {
                         ]
                         .spacing(4),
                     )
-                    .padding(10)
+                    .padding([7, 10])
                     .width(Fill)
                     .style(move |_, status| button::Style {
                         background: Some(bg.into()),
@@ -598,7 +716,7 @@ impl App {
                                     "Revisa el formato #RRGGBB y el contraste",
                                 )
                             }),
-                            progress_bar(0.0..=1.0, self.peak).girth(6)
+                            progress_bar(0.0..=1.0, 0.68).girth(5)
                         ]
                         .spacing(10)
                     )
@@ -623,8 +741,8 @@ impl App {
                     ]
                     .spacing(10)
                 ]
-                .spacing(13)
-                .padding(20),
+                .spacing(10)
+                .padding([12, 20]),
             )
             .into();
         }
@@ -656,9 +774,12 @@ impl App {
             .into()
         } else {
             row![
-                pick_list(self.devices.as_slice(), self.device.as_ref(), Msg::Device)
-                    .width(Fill)
-                    .padding(10),
+                selector(
+                    &self.devices,
+                    self.device.as_ref(),
+                    t("Output", "Salida"),
+                    Msg::Device
+                ),
                 button(t("Refresh", "Actualizar"))
                     .style(soft)
                     .on_press(Msg::Refresh)
@@ -762,41 +883,33 @@ impl App {
                 .color(t.palette().text.scale_alpha(0.07)),
             ..Default::default()
         };
-        let active_label = if active {
-            t("Stop", "Detener")
-        } else {
-            t("Start", "Iniciar")
-        };
+        let mut modes = Row::new().spacing(3);
+        for n in [10, 15, 31] {
+            let current = n == s.gain.len();
+            modes = modes.push(
+                button(text(n.to_string()).size(14).center().width(26))
+                    .padding([5, 6])
+                    .style(move |theme, status| {
+                        if current {
+                            action(theme, status)
+                        } else {
+                            soft(theme, status)
+                        }
+                    })
+                    .on_press(Msg::Bands(n)),
+            );
+        }
         column![
             row![
-                pick_list(
-                    self.bank.keys().cloned().collect::<Vec<_>>(),
+                container(selector(
+                    self.names
+                        .get_or_init(|| self.bank.keys().cloned().collect()),
                     selected,
+                    t("Custom", "Personalizado"),
                     Msg::Select
-                )
-                .placeholder(t("Custom", "Personalizado"))
-                .width(iced::Length::FillPortion(2))
-                .padding(10),
+                ))
+                .width(iced::Length::FillPortion(2)),
                 container(device).width(iced::Length::FillPortion(3)),
-                tooltip(
-                    button(canvas(plot::Power(active)).width(24).height(24))
-                        .padding(10)
-                        .style(move |t: &Theme, status| {
-                            let mut style = if active {
-                                action(t, status)
-                            } else {
-                                soft(t, status)
-                            };
-                            style.border.radius = 24.into();
-                            style.border.width = 1.;
-                            style.border.color = t.palette().primary.scale_alpha(0.55);
-                            style
-                        })
-                        .on_press_maybe((active || self.device.is_some()).then_some(Msg::Toggle)),
-                    text(active_label),
-                    tooltip::Position::Bottom
-                )
-                .style(container::rounded_box)
             ]
             .align_y(Center)
             .spacing(14),
@@ -835,13 +948,7 @@ impl App {
                     column![
                         row![
                             text(t("Bands", "Bandas")).size(15),
-                            pick_list([10usize, 15, 31], Some(s.gain.len()), move |n| Msg::Set(
-                                Settings {
-                                    gain: s.gain.resized(n),
-                                    ..s
-                                }
-                            ))
-                            .width(78),
+                            modes,
                             Space::new().width(Fill),
                             text(format!("Pre  {:+} dB", s.pre)).size(14),
                             slider(-12..=12, s.pre, move |pre| Msg::Set(Settings { pre, ..s }))
@@ -902,7 +1009,7 @@ impl App {
                 } else {
                     t("Save preset", "Guardar perfil")
                 })
-                .style(action)
+                .style(if can_save { action } else { soft })
                 .padding([8, 13])
                 .on_press_maybe(can_save.then_some(Msg::Store)),
                 button(t("Save session", "Guardar sesión"))
@@ -959,20 +1066,16 @@ fn main() -> iced::Result {
     }
     iced::daemon(App::boot, App::dispatch, App::view)
         .title("Timbryx")
-        .theme(|a: &App, _: window::Id| {
-            a.draft
-                .as_ref()
-                .and_then(Look::theme)
-                .or_else(|| a.look.theme())
-                .unwrap_or(Theme::TokyoNight)
-        })
+        .theme(|a: &App, _: window::Id| a.theme().clone())
         .subscription(|app: &App| {
-            // Older Wayland compositors can retain both drawing buffers while
-            // minimized. Stop scheduling frames until focus or a tray action.
-            let meter = if app.minimized && !app.dirty {
+            // Let static menus and theme previews sleep. Pending DSP edits
+            // still retry even while a menu is open or the window is hidden.
+            let meter = if (app.minimized || app.draft.is_some() || app.menu_open) && !app.dirty {
                 iced::Subscription::none()
             } else if app.worker.is_some() {
-                iced::time::every(Duration::from_millis(if app.window.is_some() {
+                iced::time::every(Duration::from_millis(if app.dirty {
+                    12
+                } else if app.showing_meter() {
                     60
                 } else {
                     500
@@ -999,6 +1102,32 @@ fn main() -> iced::Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn menu_and_settings_suspend_visuals_only() {
+        let mut app = App::default();
+        app.window = Some(window::Id::unique());
+        app.bank = profiles::factory();
+        let (tx, rx) = mpsc::sync_channel(1);
+        app.worker = Some((tx, thread::spawn(|| Ok(()))));
+        app.update(Msg::Menu(true));
+        assert!(!app.showing_meter());
+        app.update(Msg::Select("Electronic".into()));
+        assert!(app.showing_meter());
+        assert_eq!(rx.try_recv().unwrap(), app.bank["Electronic"]);
+        app.update(Msg::Open);
+        let old = app.theme().palette();
+        app.update(Msg::Style(1));
+        assert_ne!(app.theme().palette(), old);
+        assert!(!app.showing_meter());
+        app.update(Msg::Cancel);
+        assert_eq!(app.theme().palette(), old);
+        for n in [31, 15, 10, 15, 31] {
+            app.update(Msg::Bands(n));
+            assert_eq!(rx.try_recv().unwrap().gain.len(), n);
+            app.update(Msg::Bands(n));
+            assert!(rx.try_recv().is_err());
+        }
+    }
     #[test]
     fn idle_outputs_refresh_without_overriding_selection() {
         let mut app = App::default();

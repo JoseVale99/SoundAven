@@ -22,3 +22,17 @@ softbuffer = { path = "vendor/softbuffer" }
 # Keep sample processing optimized even when debugging the UI.
 [profile.dev.package.timbryx-dsp]
 opt-level = 3
+
+# Keep the software renderer and layout hot paths fast during cargo run.
+[profile.dev.package.tiny-skia]
+opt-level = 3
+[profile.dev.package.tiny-skia-path]
+opt-level = 3
+[profile.dev.package.iced_tiny_skia]
+opt-level = 3
+[profile.dev.package.iced_graphics]
+opt-level = 2
+[profile.dev.package.cosmic-text]
+opt-level = 2
+[profile.dev.package.timbryx]
+opt-level = 2

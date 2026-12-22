@@ -154,78 +154,105 @@ fn endpoints() {
     );
 }
 
-pub struct Power(pub bool);
-impl canvas::Program<Msg> for Power {
-    type State = ();
+pub struct PlotCache<K> {
+    key: std::cell::Cell<Option<K>>,
+    geometry: canvas::Cache,
+}
+impl<K> Default for PlotCache<K> {
+    fn default() -> Self {
+        Self {
+            key: std::cell::Cell::new(None),
+            geometry: canvas::Cache::default(),
+        }
+    }
+}
+impl<K: Copy + PartialEq> PlotCache<K> {
     fn draw(
         &self,
-        _: &(),
+        key: K,
+        r: &Renderer,
+        b: Rectangle,
+        paint: impl FnOnce(&mut Frame),
+    ) -> Vec<canvas::Geometry> {
+        if self.key.replace(Some(key)) != Some(key) {
+            self.geometry.clear();
+        }
+        vec![self.geometry.draw(r, b.size(), paint)]
+    }
+}
+
+pub struct Power(pub bool);
+impl canvas::Program<Msg> for Power {
+    type State = PlotCache<iced::Color>;
+    fn draw(
+        &self,
+        state: &Self::State,
         r: &Renderer,
         t: &Theme,
         b: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut f = Frame::new(r, b.size());
-        let path = Path::new(|p| {
-            p.move_to(Point::new(12., 1.));
-            p.line_to(Point::new(12., 12.));
-            for i in 0..=40 {
-                let angle = 0.55 + i as f32 * (std::f32::consts::TAU - 1.1) / 40.;
-                let a = Point::new(12. + 9. * angle.sin(), 13. - 9. * angle.cos());
-                if i == 0 { p.move_to(a) } else { p.line_to(a) }
-            }
-        });
-        f.stroke(
-            &path,
-            Stroke::default().with_width(2.3).with_color(if self.0 {
-                t.extended_palette().primary.base.text
-            } else {
-                t.palette().primary
-            }),
-        );
-        vec![f.into_geometry()]
+        let color = if self.0 {
+            t.extended_palette().primary.base.text
+        } else {
+            t.palette().primary
+        };
+        state.draw(color, r, b, |f| {
+            let path = Path::new(|p| {
+                p.move_to(Point::new(12., 1.));
+                p.line_to(Point::new(12., 12.));
+                for i in 0..=40 {
+                    let angle = 0.55 + i as f32 * (std::f32::consts::TAU - 1.1) / 40.;
+                    let a = Point::new(12. + 9. * angle.sin(), 13. - 9. * angle.cos());
+                    if i == 0 { p.move_to(a) } else { p.line_to(a) }
+                }
+            });
+            f.stroke(&path, Stroke::default().with_width(2.3).with_color(color));
+        })
     }
 }
 
 pub struct Spectrum(pub [f32; crate::spectrum::BANDS]);
 impl canvas::Program<Msg> for Spectrum {
-    type State = ();
+    type State = PlotCache<(iced::Color, [u32; crate::spectrum::BANDS * 4])>;
     fn draw(
         &self,
-        _: &(),
+        state: &Self::State,
         r: &Renderer,
         theme: &Theme,
         b: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut frame = Frame::new(r, b.size());
-        let accent = theme.palette().primary;
-        let step = b.width / (self.0.len() * 4) as f32;
-        let bars = Path::new(|path| {
-            for (i, amp) in self.0.iter().copied().enumerate() {
-                let next = self.0.get(i + 1).copied().unwrap_or(amp);
-                for j in 0..4 {
-                    let value = amp + (next - amp) * j as f32 / 4.;
-                    let height =
-                        ((1. + value.max(1e-4).log10() / 4.).clamp(0., 1.) * b.height).max(2.);
-                    path.rectangle(
-                        Point::new(
-                            (i * 4 + j) as f32 * step + step * 0.22,
-                            (b.height - height) / 2.,
-                        ),
-                        iced::Size::new(step * 0.56, height),
-                    );
-                }
-            }
-        });
-        frame.fill(
-            &bars,
-            accent.scale_alpha(if self.0.iter().any(|x| *x > 0.0001) {
+        let accent = theme
+            .palette()
+            .primary
+            .scale_alpha(if self.0.iter().any(|x| *x > 0.0001) {
                 0.95
             } else {
                 0.24
-            }),
-        );
-        vec![frame.into_geometry()]
+            });
+        // Ignore subpixel meter jitter, especially during silence.
+        let heights = std::array::from_fn(|k| {
+            let i = k / 4;
+            let amp = self.0[i];
+            let next = self.0.get(i + 1).copied().unwrap_or(amp);
+            let value = amp + (next - amp) * (k % 4) as f32 / 4.;
+            ((1. + value.max(1e-4).log10() / 4.).clamp(0., 1.) * b.height)
+                .max(2.)
+                .round() as u32
+        });
+        state.draw((accent, heights), r, b, |frame| {
+            let step = b.width / heights.len() as f32;
+            let bars = Path::new(|path| {
+                for (i, height) in heights.iter().enumerate() {
+                    let height = *height as f32;
+                    path.rectangle(
+                        Point::new((i as f32 + 0.22) * step, (b.height - height) / 2.),
+                        iced::Size::new(step * 0.56, height),
+                    );
+                }
+            });
+            frame.fill(&bars, accent);
+        })
     }
 }
