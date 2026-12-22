@@ -83,6 +83,7 @@ struct Endpoint {
     label: String,
     key: String,
     form: Option<u32>,
+    own: bool,
 }
 fn endpoints(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
     let collection = enumerator
@@ -96,11 +97,13 @@ fn endpoints(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
         let label = device.get_friendlyname().map_err(err)?;
         let key = label.clone();
         let form = metadata.as_ref().and_then(|m| m.form_factor(&id).ok());
+        let own = windows_devices::is_soundaven_endpoint(&id);
         list.push(Endpoint {
             id,
             label,
             key,
             form,
+            own,
         });
     }
     // Windows usually includes the driver in the name. Disambiguate duplicates.
@@ -158,7 +161,7 @@ fn outputs(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
     let communications = default(Role::Communications);
     let last = windows_devices::remembered(&preference_path());
     let mut list = endpoints(enumerator)?;
-    list.retain(|d| !virtual_endpoint(&d.label));
+    list.retain(|d| !d.own && !virtual_endpoint(&d.label));
     sort_outputs(
         &mut list,
         console.as_deref(),
@@ -175,6 +178,7 @@ fn selects_earphones_over_digital_when_virtual_is_default() {
         label: label.into(),
         key: label.into(),
         form: Some(form),
+        own: false,
     };
     let mut list = vec![
         e("hdmi", "NVIDIA Digital Output", 9),
@@ -203,6 +207,50 @@ fn selects_earphones_over_digital_when_virtual_is_default() {
     sort_outputs(&mut list, Some("virtual"), None, Some("headphones"), None);
     assert_eq!(list[0].id, "speakers");
 }
+
+fn select_source(list: Vec<Endpoint>, explicit: Option<&str>) -> Result<Endpoint, String> {
+    if let Some(id) = explicit {
+        return list
+            .into_iter()
+            .find(|e| e.id == id && (e.own || virtual_endpoint(&e.label)))
+            .ok_or_else(|| "Windows preview: virtual audio endpoint unavailable".into());
+    }
+    let mut own = list.into_iter().filter(|e| e.own);
+    let source = own.next().ok_or("SoundAven Audio Enhancer driver not found; install the signed driver or configure a preview source")?;
+    if own.next().is_some() {
+        return Err(
+            "Multiple SoundAven playback endpoints detected; choose a specific endpoint".into(),
+        );
+    }
+    Ok(source)
+}
+#[test]
+fn automatic_source_requires_device_identity_and_is_unambiguous() {
+    let e = |id: &str, label: &str, own| Endpoint {
+        id: id.into(),
+        label: label.into(),
+        key: label.into(),
+        form: Some(1),
+        own,
+    };
+    let mock = vec![
+        e("physical", "Speakers", false),
+        e("pretender", "SoundAven Speakers", false),
+        e("boom", "Speakers (Boom Audio)", false),
+        e("own", "User renamed this device", true),
+    ];
+    assert_eq!(select_source(mock.clone(), None).unwrap().id, "own");
+    assert_eq!(
+        select_source(mock.clone(), Some("boom")).unwrap().id,
+        "boom"
+    );
+    assert!(select_source(mock.clone(), Some("physical")).is_err());
+    assert!(select_source(mock[..3].to_vec(), None).is_err());
+    let mut duplicate = mock;
+    duplicate.push(e("own-two", "SoundAven Audio Enhancer", true));
+    assert!(select_source(duplicate, None).is_err());
+}
+
 pub fn endpoint_report() -> Result<Vec<String>, String> {
     let _com = Com::open()?;
     let en = DeviceEnumerator::new().map_err(err)?;
@@ -221,7 +269,9 @@ pub fn endpoint_report() -> Result<Vec<String>, String> {
                 } else {
                     ""
                 },
-                if virtual_endpoint(&e.label) {
+                if e.own {
+                    "SOUNDAVEN"
+                } else if virtual_endpoint(&e.label) {
                     "VIRTUAL"
                 } else {
                     "OUTPUT"
@@ -358,13 +408,8 @@ pub fn run(
 ) -> Result<(), String> {
     let _com = Com::open()?;
     let en = DeviceEnumerator::new().map_err(err)?;
-    let source_id = std::env::var("SOUNDAVEN_WINDOWS_SOURCE").map_err(|_| {
-        "Windows preview: configure a dedicated virtual audio endpoint first".to_string()
-    })?;
-    let source = endpoints(&en)?
-        .into_iter()
-        .find(|d| d.id == source_id && virtual_endpoint(&d.label))
-        .ok_or("Windows preview: virtual audio endpoint unavailable")?;
+    let explicit = std::env::var("SOUNDAVEN_WINDOWS_SOURCE").ok();
+    let source = select_source(endpoints(&en)?, explicit.as_deref())?;
     let mut available = outputs(&en)?;
     let mut manual = if notify.as_ref().is_some_and(|(_, automatic)| *automatic) {
         None

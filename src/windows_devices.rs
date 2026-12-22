@@ -110,3 +110,68 @@ fn remembered_physical_endpoint_survives_restart_and_can_be_replaced() {
     fs::remove_file(&path).unwrap();
     fs::remove_dir(&parent).unwrap();
 }
+
+/// Match the actual PnP parent, not a mutable/localized endpoint label.
+/// A third-party endpoint must never be captured automatically.
+pub fn is_soundaven_endpoint(id: &str) -> bool {
+    use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
+        CM_DRP_HARDWAREID, CM_DRP_SERVICE, CM_Get_DevNode_Registry_PropertyW, CM_Get_Parent,
+        CM_Locate_DevNodeW, CR_SUCCESS,
+    };
+    fn property(node: u32, key: u32) -> Vec<String> {
+        let mut buffer = [0u16; 1024];
+        let mut bytes = (buffer.len() * 2) as u32;
+        let mut ty = 0;
+        let status = unsafe {
+            CM_Get_DevNode_Registry_PropertyW(
+                node,
+                key,
+                &mut ty,
+                buffer.as_mut_ptr().cast(),
+                &mut bytes,
+                0,
+            )
+        };
+        if status != CR_SUCCESS
+            || !matches!(ty, 1 | 7)
+            || bytes as usize > buffer.len() * 2
+            || !bytes.is_multiple_of(2)
+        {
+            return Vec::new();
+        }
+        buffer[..bytes as usize / 2]
+            .split(|v| *v == 0)
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| String::from_utf16(s).ok())
+            .collect()
+    }
+
+    // MMDevice endpoint IDs correspond to software device instances.
+    let instance: Vec<u16> = format!("SWD\\MMDEVAPI\\{id}")
+        .encode_utf16()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut node = 0;
+    if unsafe { CM_Locate_DevNodeW(&mut node, instance.as_ptr(), 0) } != CR_SUCCESS {
+        return false;
+    }
+    for _ in 0..8 {
+        let ids = property(node, CM_DRP_HARDWAREID);
+        let services = property(node, CM_DRP_SERVICE);
+        if ids
+            .iter()
+            .any(|s| s.eq_ignore_ascii_case("ROOT\\SOUNDAVEN_AUDIO"))
+            && services
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case("SoundAvenAudio"))
+        {
+            return true;
+        }
+        let mut parent = 0;
+        if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS || parent == node {
+            break;
+        }
+        node = parent;
+    }
+    false
+}
