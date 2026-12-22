@@ -1,8 +1,8 @@
 @font-face {
-  font-family: Manrope;
-  src: url("@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2")
+  font-family: "IBM Plex Sans";
+  src: url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2")
     format("woff2");
-  font-weight: 200 800;
+  font-weight: 100 700;
   font-display: swap;
 }
 :root {
@@ -12,7 +12,7 @@
   background: var(--paper);
   color: var(--ink);
   font:
-    16px Manrope,
+    16px "IBM Plex Sans",
     sans-serif;
   scroll-behavior: smooth;
 }
@@ -89,14 +89,14 @@ header {
 }
 .brand {
   font-size: 24px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: -1.3px;
   gap: 10px;
 }
 .brand svg {
   width: 35px;
   height: 35px;
-  color: var(--orange);
+  color: #a7b8f7;
 }
 nav {
   gap: 36px;
@@ -107,21 +107,43 @@ nav {
   text-align: center;
   padding: clamp(62px, 7vh, 110px) 0 80px;
 }
-h1,
-h2 {
-  font-weight: 700;
-  letter-spacing: -0.065em;
-  line-height: 1.08;
+h1, h2 {
+  font-weight: 550;
+  letter-spacing: -0.045em;
+  line-height: 1.06;
 }
 h1 {
-  font-size: clamp(60px, 7.25vw, 124px);
+  font-size: clamp(58px, 7.45vw, 120px);
 }
-em {
-  font-family: Georgia, "Times New Roman", serif;
-  font-weight: 400;
+h1 span {
+  white-space: nowrap;
+}
+h1 .highlight {
+  position: relative;
+  display: inline-block;
   color: var(--orange);
-  letter-spacing: -0.059em;
-  font-size: 1.07em;
+}
+.highlight svg {
+  position: absolute;
+  top: 99%;
+  left: 3%;
+  width: 92%;
+  height: 0.3em;
+  stroke-width: 3.5;
+  pointer-events: none;
+}
+.hero h1 {
+  padding-bottom: 0.22em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .highlight path {
+    stroke-dasharray: 1;
+    animation: trace-wave 850ms ease-out;
+  }
+  @keyframes trace-wave {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+  }
 }
 p,
 article,
@@ -129,11 +151,10 @@ details {
   color: var(--muted);
   line-height: 1.65;
 }
-.hero p,
-.panel p {
+.hero p {
   font-size: clamp(16px, 1.32vw, 21px);
   margin: 22px auto 28px;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.005em;
 }
 .cta {
   color: white;
@@ -158,7 +179,7 @@ small {
 .visual {
   margin: 24px auto 30px;
 }
-canvas {
+.visual canvas {
   width: 100%;
   height: clamp(215px, 28vh, 390px);
   display: block;
@@ -218,18 +239,30 @@ canvas {
 main > section:not(.hero) {
   padding: 80px 0;
 }
-.panel {
-  text-align: center;
-  background: var(--surface);
-  border-radius: 28px;
+#producto {
+  max-width: 960px;
+  padding-block: clamp(20px, 4vw, 52px);
+}
+#producto figure {
+  margin: 0;
 }
 .mixer {
   position: relative;
-  container-type: inline-size;
-  margin: auto;
-  width: 88%;
-  border-radius: 12px;
-  box-shadow: 0 20px 34px #0002;
+  border-radius: clamp(5px, 0.8vw, 10px);
+}
+#mixer-caption {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0.65em;
+  margin-top: 16px;
+  font-size: clamp(12px, 1.1vw, 14px);
+  font-variant-numeric: tabular-nums;
+  color: var(--detail);
+}
+#producto:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
 }
 h2 {
   font-size: clamp(36px, 4vw, 70px);
@@ -320,9 +353,9 @@ form button {
     font-size: 13px;
   }
   h1 {
-    font-size: clamp(48px, 13vw, 82px);
+    font-size: clamp(42px, 13vw, 82px);
   }
-  em {
+  h1 > span:first-child {
     display: block;
   }
   p {
@@ -361,22 +394,22 @@ form button {
     transition: none;
   }
 }
-.mixer img {
+#preview {
+  aspect-ratio: 10 / 7;
   display: block;
   width: 100%;
+  height: auto;
   border-radius: inherit;
 }
-/* Keep the product name live over the legacy 1000 × 700 mixer title bar. */
-.mixer span {
+.mixer svg {
   position: absolute;
-  top: 2%;
-  left: 17.4%;
-  padding: 0 0.5cqw;
-  background: #101014;
-  color: #ff4065;
-  font:
-    400 1.85cqw/3.2cqw system-ui,
-    sans-serif;
+  left: 12.9%;
+  top: 4.57%;
+  width: 2.4%;
+  height: auto;
+  aspect-ratio: 1;
+  color: #a7b8f7;
+  transform: translateY(-50%) scaleY(var(--pulse, 1));
 }
 #files h3 {
   margin: 14px 0;
@@ -405,7 +438,8 @@ form button {
   margin-left: 8px;
 }
 .hero p {
-  max-width: 30em;
+  max-width: 31em;
+  text-wrap: balance;
 }
 :root {
   --surface: #eeede7;

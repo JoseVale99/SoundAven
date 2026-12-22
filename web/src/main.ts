@@ -37,3 +37,34 @@ function platform() {
   return message;
 }
 setupDownloads(platform);
+
+// Preserve native link behavior for modified clicks and old bookmarks.
+function visitSection(hash: string, fromBookmark = false) {
+  const target = document.getElementById(hash.slice(1));
+  if (!target?.matches("section, body")) return;
+  const url = location.pathname + location.search;
+  if (fromBookmark) history.replaceState(history.state, "", url);
+  else history.pushState(null, "", url);
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ behavior: fromBookmark ? "instant" : "auto" });
+}
+
+for (const link of document.querySelectorAll<HTMLAnchorElement>(
+  'a[href^="#"]',
+)) {
+  link.addEventListener("click", (event) => {
+    if (
+      event.button ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.metaKey
+    )
+      return;
+    event.preventDefault();
+    visitSection(link.hash);
+  });
+}
+if (location.hash) visitSection(location.hash, true);
+window.addEventListener("hashchange", () => visitSection(location.hash, true));

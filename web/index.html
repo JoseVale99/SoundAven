@@ -13,6 +13,7 @@
             : "light");
       } catch {}
     </script>
+    <link rel="icon" href="./soundaven.svg" />
     <title>SoundAven | Ecualizador para Linux</title>
     <meta
       name="description"
@@ -26,8 +27,8 @@
       <symbol id="down" viewBox="0 0 24 24">
         <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
       </symbol>
-      <symbol id="mark" viewBox="0 0 36 36">
-        <path stroke-width="4.5" d="M4 15v6m7-13v20m7-25v30m7-23v16m7-11v6" />
+      <symbol id="mark" viewBox="10 10 76 76">
+        <path stroke-width="8" d="M15 46H27L37 26L53 69L66 36L72 46H81" />
       </symbol>
     </svg>
     <header>
@@ -62,7 +63,10 @@
       <section class="hero">
         <h1>
           <span data-en="Your sound,">Tu sonido,</span>
-          <em data-en="your way.">a tu manera.</em>
+          <span class="highlight"><span data-en="your way.">a tu manera.</span><svg
+              viewBox="0 0 360 28" preserveAspectRatio="none" aria-hidden="true">
+              <path pathLength="1" d="M3 19 Q73 8 135 13 C148 14 150 9 154 9 S160 20 164 20 S170 3 175 3 S182 25 187 25 S194 7 199 7 S205 18 210 18 S218 12 226 12 Q301 9 357 17"/>
+            </svg></span>
         </h1>
         <p
           data-en="A native Linux equalizer with up to 31 bands and profiles for each device. Powered by PipeWire."
@@ -91,19 +95,18 @@
           </div>
         </div>
       </section>
-      <section id="producto" class="panel">
-        <h2 data-en="From 10 to 31 bands.">De 10 a 31 bandas.</h2>
-        <p data-en="Drag each point to adjust the gain between −12 and +12 dB.">
-          Arrastra cada punto para ajustar la ganancia entre −12 y +12 dB.
-        </p>
-        <div class="mixer">
-          <img
-            src="./mixer.png"
-            loading="lazy"
-            alt="Mezclador de SoundAven con espectro, curva de 31 bandas y efectos"
-          />
-          <span aria-hidden="true">SoundAven</span>
-        </div>
+      <section id="producto" aria-labelledby="mixer-caption">
+        <figure>
+          <div class="mixer">
+            <canvas id="preview" width="10" height="7" role="img"></canvas>
+            <svg aria-hidden="true"><use href="#mark" /></svg>
+          </div>
+          <figcaption id="mixer-caption">
+            <span data-en="10, 15 or 31 bands">10, 15 o 31 bandas</span>
+            <span aria-hidden="true">·</span>
+            <span data-en="±12 dB per band">±12 dB por banda</span>
+          </figcaption>
+        </figure>
       </section>
       <section id="funciones">
         <h2 data-en="A profile for every output.">

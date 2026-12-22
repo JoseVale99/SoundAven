@@ -65,10 +65,15 @@ function translate() {
       "aria-label",
       t("Perfiles de la animación", "Animation profiles"),
     );
-  document.querySelector("img")!.alt = t(
-    "Mezclador de SoundAven con espectro, curva de 31 bandas y efectos",
-    "SoundAven mixer with spectrum, 31-band curve and effects",
-  );
+  document
+    .querySelector("#preview")!
+    .setAttribute(
+      "aria-label",
+      t(
+        "Mezclador de SoundAven con espectro simulado, curva de 10 bandas y efectos",
+        "SoundAven mixer with simulated spectrum, 10-band curve and effects",
+      ),
+    );
   updateTheme(manualTheme ? root.dataset.theme === "dark" : systemDark.matches);
 }
 translate();

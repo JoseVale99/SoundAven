@@ -1,5 +1,6 @@
 import { t } from "./preferences";
-const canvas = document.querySelector("canvas")!;
+import { drawMixer, drawSpectrum, preview, resizeMixer } from "./mixer";
+const canvas = document.querySelector<HTMLCanvasElement>(".visual canvas")!;
 const ctx = canvas.getContext("2d")!;
 const motion = document.querySelector<HTMLButtonElement>("#motion")!;
 const profiles =
@@ -9,7 +10,8 @@ let profile = 0;
 let time = 0;
 let previous = 0;
 let frame = 0;
-let visible = true;
+let visible = false;
+let previewVisible = false;
 
 // Relative amplitudes from bass to treble for the visual preview.
 const envelopes = [
@@ -19,38 +21,48 @@ const envelopes = [
   [0.72, 0.45, 0.96, 0.35, 0.77, 0.42, 1],
 ];
 const levels = [...envelopes[0]];
+let width = 0,
+  height = 0;
+const centers = new Float64Array(levels.length);
+const spreads = new Float64Array(levels.length);
 function draw() {
-  const w = canvas.clientWidth,
-    h = canvas.clientHeight;
-  ctx.clearRect(0, 0, w, h);
-  const step = w < 650 ? 4 : 5;
+  if (!width) return;
+  ctx.clearRect(0, 0, width, height);
+  const step = width < 650 ? 4 : 5;
   ctx.lineCap = "round";
   ctx.lineWidth = step * 0.65;
-  for (let i = 0; i < w; i += step) {
-    const x = i / w;
-    let height = 0.012;
-    levels.forEach((level, j) => {
-      const center = (j + 0.45) / 6.9 + 0.022 * Math.sin(time + j * 4);
-      const spread = 0.036 + 0.013 * Math.cos(j * 3 + time * 0.6);
-      height += level * Math.exp(-(((x - center) / spread) ** 2));
-    });
+
+  // Compute the seven envelope shapes once per frame, not once per bar.
+  for (let j = 0; j < levels.length; j++) {
+    centers[j] = (j + 0.45) / 6.9 + 0.022 * Math.sin(time + j * 4);
+    spreads[j] = 1 / (0.036 + 0.013 * Math.cos(j * 3 + time * 0.6));
+  }
+
+  // One gradient and one stroke for the entire waveform.
+  const gradient = ctx.createLinearGradient(0, 0, width, 0);
+  ctx.beginPath();
+  for (let i = 0; i < width; i += step) {
+    const x = i / width;
+    let amplitude = 0.012;
+    for (let j = 0; j < levels.length; j++) {
+      const d = (x - centers[j]) * spreads[j];
+      if (Math.abs(d) < 3) amplitude += levels[j] * Math.exp(-d * d);
+    }
     const ripple =
       0.75 +
       0.14 * Math.sin(65 * x + time * 2) +
       0.08 * Math.cos(148 * x - time * 3) +
       0.03 * Math.sin(i * 11 + time * 5);
-    const radius = (Math.min(0.97, height * ripple) * h) / 2;
-    ctx.strokeStyle =
-      "hsl(" +
-      (12 + 12 * Math.sin(9 * x + time * 0.4) ** 2) +
-      " 96% " +
-      (54 + 21 * (1 - height)) +
-      "%)";
-    ctx.beginPath();
-    ctx.moveTo(i, h / 2 - radius);
-    ctx.lineTo(i, h / 2 + radius);
-    ctx.stroke();
+    const radius = (Math.min(0.97, amplitude * ripple) * height) / 2;
+    if (i % (step * 6) === 0) {
+      const hue = 12 + 12 * Math.sin(9 * x + time * 0.4) ** 2;
+      gradient.addColorStop(x, `hsl(${hue} 96% ${75 - 21 * amplitude}%)`);
+    }
+    ctx.moveTo(i, height / 2 - radius);
+    ctx.lineTo(i, height / 2 + radius);
   }
+  ctx.strokeStyle = gradient;
+  ctx.stroke();
 }
 function animate(now: number) {
   const delta = Math.min((now - previous) / 1000, 0.05);
@@ -59,7 +71,8 @@ function animate(now: number) {
   levels.forEach(
     (level, j) => (levels[j] += (envelopes[profile][j] - level) * delta * 6),
   );
-  draw();
+  if (visible) draw();
+  if (previewVisible) drawSpectrum(time);
   frame = requestAnimationFrame(animate);
 }
 function sync() {
@@ -71,9 +84,14 @@ function sync() {
       ? t("Reanudar animación", "Resume animation")
       : t("Pausar animación", "Pause animation"),
   );
-  if (!paused && visible) frame = requestAnimationFrame(animate);
+  if (!paused && !document.hidden && (visible || previewVisible))
+    frame = requestAnimationFrame(animate);
 }
-document.addEventListener("soundaven-language", sync);
+document.addEventListener("soundaven-language", () => {
+  if (preview.width > 10) drawMixer(time);
+  sync();
+});
+document.addEventListener("visibilitychange", sync);
 motion.onclick = () => {
   paused = !paused;
   sync();
@@ -90,10 +108,12 @@ profiles.forEach((button, index) => {
     }
   };
 });
-new ResizeObserver(() => {
+new ResizeObserver(([entry]) => {
+  width = entry.contentRect.width;
+  height = entry.contentRect.height;
   const scale = Math.min(devicePixelRatio, 2);
-  canvas.width = canvas.clientWidth * scale;
-  canvas.height = canvas.clientHeight * scale;
+  canvas.width = width * scale;
+  canvas.height = height * scale;
   ctx.scale(scale, scale);
   draw();
 }).observe(canvas);
@@ -101,4 +121,18 @@ new IntersectionObserver(([entry]) => {
   visible = entry.isIntersecting;
   sync();
 }).observe(canvas);
-export {};
+const mixerSize = new ResizeObserver(([entry]) => {
+  resizeMixer(entry.contentRect.width, time);
+});
+new IntersectionObserver(
+  ([entry], observer) => {
+    if (!entry.isIntersecting) return;
+    mixerSize.observe(preview);
+    observer.disconnect();
+  },
+  { rootMargin: "300px" },
+).observe(preview);
+new IntersectionObserver(([entry]) => {
+  previewVisible = entry.isIntersecting;
+  sync();
+}).observe(preview);
