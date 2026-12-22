@@ -50,7 +50,6 @@ function menu(){ gdbus call --session --dest "$bus" --object-path /MenuBar --met
 function activate(){ gdbus call --session --dest "$bus" --object-path /StatusNotifierItem --method org.kde.StatusNotifierItem.Activate 0 0; sleep 1; }
 activate
 sleep .6
-menu 2
 pactl list short sinks|grep -w timbryx
 click 30 30
 test "$(grep -c "xdg_toplevel[#@][0-9]*\.destroy()" $XDG_RUNTIME_DIR/twl)" -ge 2

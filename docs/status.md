@@ -154,3 +154,7 @@ José eligió SoundAven como marca visible y azul lavanda (#A7B8F7) sobre grafit
 ### Protección de ajustes sin guardar
 
 Al modificar un perfil, la X de la ventana y Salir de la bandeja abren un diálogo en el idioma activo. Se puede guardar la sesión, descartar (restaurando los últimos ajustes seleccionados o guardados) o seguir editando. Un cierre con perfil intacto no pregunta. Un fallo de escritura conserva la alerta y el perfil editado. Las pruebas de la configuración usan un directorio temporal y simulan un fallo de escritura antes de permitir guardar de nuevo. Pasaron 24 pruebas y Clippy; falta la prueba visual completa con José. No se publican paquetes.
+
+### Inicio automático
+
+El arranque normal abre la ventana y explora los dispositivos de forma asíncrona; inicia el motor una sola vez al detectar una salida válida, con los ajustes guardados. Apagarlo manualmente cancela el inicio de esa sesión. El lanzador --settings conserva el comportamiento solo de apariencia, sin activar otro motor. En una sesión KWin y PipeWire privada, la aplicación creó el sink timbryx automáticamente sin que se pulsara el botón y conservó measurement como salida predeterminada. El lanzador de configuración no creó otro sink. Se añade tools/autostart-test.sh. 26 pruebas y Clippy aprobados; sin publicación.

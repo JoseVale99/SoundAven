@@ -12,7 +12,7 @@ Ecualizador estéreo para Linux con procesamiento nativo en PipeWire, motor Rust
 
 Necesitas Rust estable, Cargo, PipeWire, WirePlumber y pw-dump. Compila con pkg-config, compilador C y pipewire-devel en Fedora o libpipewire-0.3-dev en Debian y Ubuntu.
 
-Ejecuta `cargo run --release --locked`. Baja el volumen, elige una salida física y enciende el motor con el botón junto a Configuración. SoundAven conecta los reproductores compatibles de esa salida al encender y al iniciar la reproducción. Usa `pactl` (pulseaudio-utils) y pipewire-pulse. La salida predeterminada del sistema se conserva. Puedes desactivar la conexión automática en Configuración antes de encender el motor.
+Ejecuta `cargo run --release --locked`. Baja el volumen. SoundAven enciende el motor automáticamente al abrirse si hay una salida física. Puedes detenerlo con el botón de encendido y elegir otra salida. SoundAven conecta los reproductores compatibles de esa salida al encender y al iniciar la reproducción. Usa `pactl` (pulseaudio-utils) y pipewire-pulse. La salida predeterminada del sistema se conserva. Puedes desactivar la conexión automática en Configuración antes de encender el motor.
 
 Comprueba que aparezca **Procesando audio** y que el espectro se mueva. Si indica **Esperando audio**, selecciona SoundAven en la salida del reproductor. Mantén la reproducción del propio SoundAven en la salida física. Desmarca Bypass para escuchar los ajustes.
 

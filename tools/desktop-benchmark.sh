@@ -48,7 +48,6 @@ script unloadScript s "$name"
 }
 
 menu(){ gdbus call --session --dest "$bus" --object-path /MenuBar --method com.canonical.dbusmenu.Event "$1" clicked '<0>' 0; sleep .8; }
-menu 2
 pactl list short sinks|grep -w timbryx
 echo "Window open"
 python3 tools/load.py "$pid"

@@ -46,7 +46,7 @@ act max "w.setMaximize(true,true);"
 act normal "w.setMaximize(false,false);"
 act min "w.minimized=true;"
 act show "w.minimized=false;"
-gdbus call --session --dest "$bus" --object-path /MenuBar --method com.canonical.dbusmenu.Event 2 clicked '<0>' 0
+pactl list short sinks | grep -w timbryx
 sleep 1
 act close "w.closeWindow();"
 grep -E 'xdg_toplevel[#@][0-9]+\.(configure|close|destroy)' "$dir/log" | tail -16

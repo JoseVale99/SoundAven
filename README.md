@@ -21,7 +21,7 @@ Use a current stable Rust toolchain, Cargo, a C compiler, pkg-config and PipeWir
 cargo run --release --locked
 ```
 
-1. Turn the volume down. Select your physical output in SoundAven and click the round power button next to Settings.
+1. Turn the volume down. SoundAven activates automatically on normal launch when a physical output is available. Use the round power button to stop it or select another output after stopping.
 2. The mixer uses `pactl` (pulseaudio-utils) and pipewire-pulse to connect compatible players on that output at startup and when playback starts. Your system default stays unchanged. Disable automatic connection in Settings before starting the engine to route manually.
 3. Watch for **Processing audio** and a moving spectrum. If silent, select SoundAven in the player's output settings. Keep SoundAven's own playback on the physical output. Disable Bypass to hear changes.
 
@@ -63,7 +63,7 @@ cargo run --locked -- --service
 cargo run --locked -- --settings
 ```
 
-Pass a PipeWire node name after --service to choose an output. The service reads saved session changes every 300 ms. Only one engine runs per user. With the service running, use Save session in the GUI and leave its power button off. Live meters require the GUI engine. The [systemd template](packaging/timbryx.service) is optional.
+Pass a PipeWire node name after --service to choose an output. The service reads saved session changes every 300 ms. Only one engine runs per user. With the service running, open the GUI using --settings to avoid starting a second engine, then return to the mixer and use Save session. Live meters require the GUI engine. The [systemd template](packaging/timbryx.service) is optional.
 
 ## Development and verification
 

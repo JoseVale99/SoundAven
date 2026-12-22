@@ -52,6 +52,7 @@ struct App {
     close_error: Option<String>,
     devices: Vec<String>,
     scanning: bool,
+    startup_pending: bool,
     scan_error: Option<String>,
     routed: Option<String>,
     route_events: Option<mpsc::Receiver<routing::Event>>,
@@ -159,13 +160,14 @@ impl App {
         let mut a = Self::default();
         a.look = Look::load();
         a.bank = profiles::read().unwrap_or_else(|_| profiles::factory());
-        if std::env::args_os()
+        // The appearance-only launcher must not start a second audio engine.
+        let settings_only = std::env::args_os()
             .nth(1)
-            .is_some_and(|v| v == "--settings")
-        {
-            a.update(Msg::Open)
+            .is_some_and(|v| v == "--settings");
+        if settings_only {
+            a.update(Msg::Open);
         }
-        a.update(Msg::Refresh);
+        a.startup_pending = !settings_only;
         if path().exists() {
             a.update(Msg::Load)
         }
@@ -399,19 +401,11 @@ impl App {
                 }
             }
             Msg::Toggle => {
+                self.startup_pending = false;
                 if self.worker.is_some() {
                     self.stop()
                 } else if let Some(d) = self.device.clone() {
-                    let (tx, rx) = audio::controls(self.s);
-                    let meter = self.meter.clone();
-                    self.status.clear();
-                    let (events, receiver) = mpsc::channel();
-                    self.route_events = Some(receiver);
-                    let automatic = !self.look.manual;
-                    self.worker = Some((
-                        tx,
-                        thread::spawn(move || audio::run(&d, rx, meter, Some((events, automatic)))),
-                    ))
+                    self.start_audio(d);
                 }
             }
             Msg::Set(s) if s == self.s => {}
@@ -452,6 +446,30 @@ impl App {
                 None => self.status = "Invalid profile".into(),
             },
         }
+    }
+    fn take_startup_device(&mut self) -> Option<String> {
+        if !self.startup_pending || self.worker.is_some() || self.pending_close.is_some() {
+            return None;
+        }
+        let device = self.device.clone()?;
+        self.startup_pending = false;
+        Some(device)
+    }
+
+    fn start_audio(&mut self, device: String) {
+        if self.worker.is_some() {
+            return;
+        }
+        let (tx, rx) = audio::controls(self.s);
+        let meter = self.meter.clone();
+        self.status.clear();
+        let (events, receiver) = mpsc::channel();
+        self.route_events = Some(receiver);
+        let automatic = !self.look.manual;
+        self.worker = Some((
+            tx,
+            thread::spawn(move || audio::run(&device, rx, meter, Some((events, automatic)))),
+        ));
     }
     fn save_session(&mut self) -> bool {
         let p = path();
@@ -561,7 +579,9 @@ impl App {
         let mut app = Self::new();
         let (updates, tray) = tray::start(app.tray_state());
         app.updates = Some(updates);
-        let task = Task::batch([app.show(), tray]);
+        app.scanning = true;
+        let scan = Task::perform(async { audio::devices() }, Msg::Outputs);
+        let task = Task::batch([app.show(), tray, scan]);
         (app, task)
     }
     fn dispatch(&mut self, m: Msg) -> Task<Msg> {
@@ -588,6 +608,12 @@ impl App {
                 return Task::perform(async { audio::devices() }, Msg::Outputs);
             }
             Msg::Refresh => return Task::none(),
+            Msg::Outputs(result) => {
+                self.update(Msg::Outputs(result));
+                if let Some(device) = self.take_startup_device() {
+                    self.start_audio(device);
+                }
+            }
             Msg::Focused(id) if self.window == Some(id) => self.minimized = false,
             Msg::Tray(Event::Ready) => self.tray_ready = true,
             Msg::Tray(Event::Lost) => {
@@ -658,7 +684,9 @@ impl App {
                 style.shadow = Default::default();
                 style
             })
-            .on_press_maybe((active || self.device.is_some()).then_some(Msg::Toggle));
+            .on_press_maybe(
+                (active || self.device.is_some() || self.startup_pending).then_some(Msg::Toggle),
+            );
         let bar = row![
             tooltip(
                 control("×", Win::Close),
@@ -1522,6 +1550,34 @@ mod tests {
         a.update(Msg::Set(previous));
         let _ = a.request_close(CloseIntent::Quit);
         assert!(a.pending_close.is_none());
+    }
+    #[test]
+    fn startup_waits_for_a_real_output_and_only_consumes_once() {
+        let mut app = App::default();
+        app.startup_pending = true;
+        let profile = Settings {
+            pre: -3,
+            ..Default::default()
+        };
+        app.update(Msg::Set(profile));
+        app.update(Msg::Outputs(Err("offline".into())));
+        assert_eq!(app.take_startup_device(), None);
+        assert!(app.startup_pending);
+        app.update(Msg::Outputs(Ok(vec!["physical".into()])));
+        assert_eq!(app.take_startup_device(), Some("physical".into()));
+        assert_eq!(app.s, profile);
+        assert_eq!(app.take_startup_device(), None);
+        app.update(Msg::Outputs(Ok(vec!["another".into()])));
+        assert_eq!(app.take_startup_device(), None);
+    }
+    #[test]
+    fn manual_power_off_cancels_pending_startup() {
+        let mut app = App::default();
+        app.startup_pending = true;
+        app.update(Msg::Toggle);
+        assert!(!app.startup_pending);
+        app.update(Msg::Outputs(Ok(vec!["physical".into()])));
+        assert_eq!(app.take_startup_device(), None);
     }
     #[test]
     fn idle_outputs_refresh_without_overriding_selection() {

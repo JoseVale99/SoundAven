@@ -15,7 +15,7 @@ sleep .6
 kill -0 "$server"
 openbox --sm-disable >"$XDG_CONFIG_HOME/wm.log" 2>&1 &
 sleep .6
-target/debug/timbryx &
+target/debug/timbryx --settings &
 pid=$!
 sleep 2
 win=$(xdotool search --pid "$pid" --name '^SoundAven$' | head -1)
