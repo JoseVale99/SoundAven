@@ -1,0 +1,272 @@
+diff --git a/audio/simpleaudiosample/Source/Filters/minipairs.h b/audio/simpleaudiosample/Source/Filters/minipairs.h
+index b7d8950..f2cf885 100644
+--- a/audio/simpleaudiosample/Source/Filters/minipairs.h
++++ b/audio/simpleaudiosample/Source/Filters/minipairs.h
+@@ -160,13 +160,7 @@ PENDPOINT_MINIPAIR  g_RenderEndpoints[] =
+ // Capture miniport pairs. NOTE: the split of render and capture is arbitrary and
+ // unnessary, this array could contain render endpoints.
+ //
+-static
+-PENDPOINT_MINIPAIR  g_CaptureEndpoints[] =
+-{
+-    &MicArray1Miniports,
+-};
+-
+-#define g_cCaptureEndpoints (SIZEOF_ARRAY(g_CaptureEndpoints))
++#define g_cCaptureEndpoints 0
+ 
+ //=============================================================================
+ //
+diff --git a/audio/simpleaudiosample/Source/Main/Main.vcxproj b/audio/simpleaudiosample/Source/Main/Main.vcxproj
+index b569da4..e1adf11 100644
+--- a/audio/simpleaudiosample/Source/Main/Main.vcxproj
++++ b/audio/simpleaudiosample/Source/Main/Main.vcxproj
+@@ -1,4 +1,4 @@
+-﻿<?xml version="1.0" encoding="utf-8"?>
++<?xml version="1.0" encoding="utf-8"?>
+ <Project DefaultTargets="Build" ToolsVersion="12.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+   <ItemGroup Label="ProjectConfigurations">
+     <ProjectConfiguration Include="Debug|ARM64">
+@@ -179,16 +179,16 @@
+     </DriverSign>
+   </ItemDefinitionGroup>
+   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+-    <TargetName>SimpleAudioSample</TargetName>
++    <TargetName>SoundAvenAudio</TargetName>
+   </PropertyGroup>
+   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|ARM64'">
+-    <TargetName>SimpleAudioSample</TargetName>
++    <TargetName>SoundAvenAudio</TargetName>
+   </PropertyGroup>
+   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+-    <TargetName>SimpleAudioSample</TargetName>
++    <TargetName>SoundAvenAudio</TargetName>
+   </PropertyGroup>
+   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'">
+-    <TargetName>SimpleAudioSample</TargetName>
++    <TargetName>SoundAvenAudio</TargetName>
+   </PropertyGroup>
+   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+     <Link>
+diff --git a/audio/simpleaudiosample/Source/Main/SimpleAudioSample.inx b/audio/simpleaudiosample/Source/Main/SimpleAudioSample.inx
+index db2b62c..4739880 100644
+--- a/audio/simpleaudiosample/Source/Main/SimpleAudioSample.inx
++++ b/audio/simpleaudiosample/Source/Main/SimpleAudioSample.inx
+@@ -4,29 +4,20 @@ Class       = MEDIA
+ Provider    = %ProviderName%
+ ClassGUID   = {4d36e96c-e325-11ce-bfc1-08002be10318}
+ DriverVer   = 02/22/2016, 1.0.0.1
+-CatalogFile = SimpleAudioSample.cat
++CatalogFile = SoundAvenAudio.cat
+ PnpLockDown = 1
+ 
+ [SourceDisksNames]
+ 222="SIMPLEAUDIOSAMPLE Driver Disk","",222
+ 
+ [SourceDisksFiles]
+-simpleaudiosample.sys=222
+-
+-[SignatureAttributes]
+-simpleaudiosample.sys=SignatureAttributes.DRM
+-
+-[SignatureAttributes.DRM]
+-DRMLevel=1300
+-
+-[SignatureAttributes.PETrust]
+-PETrust=true
++soundavenaudio.sys=222
+ 
+ [Manufacturer]
+ %MfgName%=SIMPLEAUDIOSAMPLE,NT$ARCH$.10.0...22000
+ 
+ [SIMPLEAUDIOSAMPLE.NT$ARCH$.10.0...22000]
+-%SIMPLEAUDIOSAMPLE_SA.DeviceDesc%=SIMPLEAUDIOSAMPLE_SA, ROOT\SimpleAudioSample
++%SIMPLEAUDIOSAMPLE_SA.DeviceDesc%=SIMPLEAUDIOSAMPLE_SA, ROOT\SOUNDAVEN_AUDIO
+ 
+ [DestinationDirs]
+ SIMPLEAUDIOSAMPLE_SA.CopyList=13 ; 13=Package's DriverStore directory
+@@ -35,11 +26,11 @@ SIMPLEAUDIOSAMPLE_SA.CopyList=13 ; 13=Package's DriverStore directory
+ ; SIMPLEAUDIOSAMPLE_SA
+ ;======================================================
+ [SIMPLEAUDIOSAMPLE_SA.CopyList]
+-simpleaudiosample.sys
++soundavenaudio.sys
+ 
+ [SIMPLEAUDIOSAMPLE_SA.AddReg]
+ HKR,,AssociatedFilters,,"wdmaud,swmidi,redbook"
+-HKR,,Driver,,simpleaudiosample.sys
++HKR,,Driver,,soundavenaudio.sys
+ 
+ ;
+ ; For demo only, please review these power management settings for your architecture. 
+@@ -58,27 +49,6 @@ HKR,Drivers\mixer\wdmaud.drv,Driver,,wdmaud.drv
+ HKR,Drivers\wave\wdmaud.drv,Description,,%SIMPLEAUDIOSAMPLE_SA.DeviceDesc%
+ HKR,Drivers\mixer\wdmaud.drv,Description,,%SIMPLEAUDIOSAMPLE_SA.DeviceDesc%
+ 
+-;======================================================
+-; capture interfaces: mic array (internal: front)
+-;======================================================
+-[SIMPLEAUDIOSAMPLE.I.WaveMicArray1]
+-AddReg=SIMPLEAUDIOSAMPLE.I.WaveMicArray1.AddReg
+-[SIMPLEAUDIOSAMPLE.I.WaveMicArray1.AddReg]
+-HKR,,CLSID,,%Proxy.CLSID%
+-HKR,,FriendlyName,,%SIMPLEAUDIOSAMPLE.WaveMicArray1.szPname%
+-
+-[SIMPLEAUDIOSAMPLE.I.TopologyMicArray1]
+-AddReg=SIMPLEAUDIOSAMPLE.I.TopologyMicArray1.AddReg
+-
+-[SIMPLEAUDIOSAMPLE.I.TopologyMicArray1.AddReg]
+-HKR,,CLSID,,%Proxy.CLSID%
+-HKR,,FriendlyName,,%SIMPLEAUDIOSAMPLE.TopologyMicArray1.szPname%
+-
+-HKR,EP\0,%PKEY_AudioEndpoint_Association%,,%KSNODETYPE_ANY%
+-
+-; The following lines opt-in to pull mode.
+-HKR,EP\0,%PKEY_AudioEndpoint_Supports_EventDriven_Mode%,0x00010001,0x1
+-
+ ;======================================================
+ ; render interfaces: speaker (internal)
+ ;======================================================
+@@ -123,21 +93,16 @@ AddInterface=%KSCATEGORY_TOPOLOGY%, %KSNAME_TopologySpeaker%, SIMPLEAUDIOSAMPLE.
+ ;
+ ; Interfaces for microphone array 1 (internal: front) capture endpoint.
+ ;
+-AddInterface=%KSCATEGORY_AUDIO%,    %KSNAME_WaveMicArray1%, SIMPLEAUDIOSAMPLE.I.WaveMicArray1
+-AddInterface=%KSCATEGORY_REALTIME%, %KSNAME_WaveMicArray1%, SIMPLEAUDIOSAMPLE.I.WaveMicArray1
+-AddInterface=%KSCATEGORY_CAPTURE%,  %KSNAME_WaveMicArray1%, SIMPLEAUDIOSAMPLE.I.WaveMicArray1
+-AddInterface=%KSCATEGORY_AUDIO%,    %KSNAME_TopologyMicArray1%, SIMPLEAUDIOSAMPLE.I.TopologyMicArray1
+-AddInterface=%KSCATEGORY_TOPOLOGY%, %KSNAME_TopologyMicArray1%, SIMPLEAUDIOSAMPLE.I.TopologyMicArray1
+ 
+ [SIMPLEAUDIOSAMPLE_SA.NT.Services]
+-AddService=SimpleAudioSample,0x00000002,SimpleAudioSample_Service_Inst
++AddService=SoundAvenAudio,0x00000002,SimpleAudioSample_Service_Inst
+ 
+ [SimpleAudioSample_Service_Inst]
+ DisplayName=%SimpleAudioSample.SvcDesc%
+ ServiceType=1
+ StartType=3
+ ErrorControl=1
+-ServiceBinary=%13%\simpleaudiosample.sys
++ServiceBinary=%13%\soundavenaudio.sys
+ 
+ [SIMPLEAUDIOSAMPLE_SA.NT.HW]
+ AddReg = AUDIOHW.AddReg
+@@ -153,7 +118,7 @@ HKR,,Security,,"D:P(A;;GA;;;SY)(A;;GRGWGX;;;BA)(A;;GRGWGX;;;WD)(A;;GRGWGX;;;RC)"
+ ; WDF
+ ;======================================================
+ [SIMPLEAUDIOSAMPLE_SA.NT.Wdf]
+-KmdfService = SimpleAudioSample, SIMPLEAUDIOSAMPLE_SA_WdfSect
++KmdfService = SoundAvenAudio, SIMPLEAUDIOSAMPLE_SA_WdfSect
+ [SIMPLEAUDIOSAMPLE_SA_WdfSect]
+ KmdfLibraryVersion = $KMDFVERSION$
+ 
+@@ -167,13 +132,10 @@ KmdfLibraryVersion = $KMDFVERSION$
+ KSNAME_WaveSpeaker="WaveSpeaker"
+ KSNAME_TopologySpeaker="TopologySpeaker"
+ 
+-KSNAME_WaveMicArray1="WaveMicArray1"
+-KSNAME_TopologyMicArray1="TopologyMicArray1"
+ 
+ Proxy.CLSID="{17CCA71B-ECD7-11D0-B908-00A0C9223196}"
+ KSCATEGORY_AUDIO="{6994AD04-93EF-11D0-A3CC-00A0C9223196}"
+ KSCATEGORY_RENDER="{65E8773E-8F56-11D0-A3B9-00A0C9223196}"
+-KSCATEGORY_CAPTURE="{65E8773D-8F56-11D0-A3B9-00A0C9223196}"
+ KSCATEGORY_REALTIME ="{EB115FFC-10C8-4964-831D-6DCB02E6F23F}"
+ KSCATEGORY_TOPOLOGY = "{DDA54A40-1E4C-11D1-A050-405705C10000}"
+ 
+@@ -184,19 +146,13 @@ PKEY_AudioEndpoint_Supports_EventDriven_Mode = "{1DA5D803-D492-4EDD-8C23-E0C0FFE
+ 
+ ;Localizable
+ 
+-ProviderName = "TODO-Set-Provider"
+-MfgName      = "TODO-Set-Manufacturer"
+-MsCopyRight  = "TODO-Set-Copyright"
++ProviderName = "SoundAven"
++MfgName      = "SoundAven"
++MsCopyRight  = "Microsoft and SoundAven contributors"
+ 
+-SIMPLEAUDIOSAMPLE_SA.DeviceDesc="Virtual Audio Device (WDM) - Simple Audio Sample"
+-SimpleAudioSample.SvcDesc="Virtual Audio Device (WDM) - Simple Audio Sample Driver"
++SIMPLEAUDIOSAMPLE_SA.DeviceDesc="SoundAven Audio Enhancer"
++SimpleAudioSample.SvcDesc="SoundAven Audio Enhancer Driver"
+ 
+ ;; friendly names
+-SIMPLEAUDIOSAMPLE.WaveSpeaker.szPname="Simple Audio Sample Wave Speaker"
+-SIMPLEAUDIOSAMPLE.TopologySpeaker.szPname="Simple Audio Sample Topology Speaker"
+-
+-SIMPLEAUDIOSAMPLE.WaveMicArray1.szPname="Simple Audio Sample Wave Microphone Array - Front"
+-SIMPLEAUDIOSAMPLE.TopologyMicArray1.szPname="Simple Audio Sample Topology Microphone Array - Front"
+-
+-MicArray1CustomName= "Internal Microphone Array - Front"
+-
++SIMPLEAUDIOSAMPLE.WaveSpeaker.szPname="SoundAven Speakers"
++SIMPLEAUDIOSAMPLE.TopologySpeaker.szPname="SoundAven Speakers"
+diff --git a/audio/simpleaudiosample/Source/Main/SimpleAudioSample.rc b/audio/simpleaudiosample/Source/Main/SimpleAudioSample.rc
+index 7fbb489..87ea2c1 100644
+--- a/audio/simpleaudiosample/Source/Main/SimpleAudioSample.rc
++++ b/audio/simpleaudiosample/Source/Main/SimpleAudioSample.rc
+@@ -16,9 +16,9 @@ Abstract:
+ 
+ #define VER_FILETYPE                VFT_DRV
+ #define VER_FILESUBTYPE             VFT2_DRV_SOUND
+-#define VER_FILEDESCRIPTION_STR     "Microsoft Virtual Simple Audio Sample Driver"
+-#define VER_INTERNALNAME_STR        "SimpleAudioSample.sys"
+-#define VER_ORIGINALFILENAME_STR    "SimpleAudioSample.sys"
++#define VER_FILEDESCRIPTION_STR     "SoundAven Audio Enhancer Driver"
++#define VER_INTERNALNAME_STR        "SoundAvenAudio.sys"
++#define VER_ORIGINALFILENAME_STR    "SoundAvenAudio.sys"
+ 
+ #define VER_LEGALCOPYRIGHT_YEARS    "2013"
+ #define VER_LEGALCOPYRIGHT_STR	    "Copyright (C) Microsoft Corp." VER_LEGALCOPYRIGHT_YEARS
+diff --git a/audio/simpleaudiosample/Source/Main/adapter.cpp b/audio/simpleaudiosample/Source/Main/adapter.cpp
+index a66ee5a..a13fdc5 100644
+--- a/audio/simpleaudiosample/Source/Main/adapter.cpp
++++ b/audio/simpleaudiosample/Source/Main/adapter.cpp
+@@ -45,10 +45,10 @@ _Dispatch_type_(IRP_MJ_PNP)
+ DRIVER_DISPATCH PnpHandler;
+ 
+ //
+-// Rendering streams are not saved to a file by default. Use the registry value 
+-// DoNotCreateDataFiles (DWORD) = 0 to override this default.
++// Rendering streams are never saved to a file.
++// The sample registry override has been removed.
+ //
+-DWORD g_DoNotCreateDataFiles = 1;  // default is off.
++DWORD g_DoNotCreateDataFiles = 1;  // Never persist playback samples to disk.
+ DWORD g_DisableToneGenerator = 0;  // default is to generate tones.
+ UNICODE_STRING g_RegistryPath;      // This is used to store the registry settings path for the driver
+ 
+@@ -198,7 +198,6 @@ Returns:
+     HANDLE                      DriverKey;
+     RTL_QUERY_REGISTRY_TABLE    paramTable[] = {
+     // QueryRoutine     Flags                                               Name                     EntryContext             DefaultType                                                    DefaultData              DefaultLength
+-        { NULL,   RTL_QUERY_REGISTRY_DIRECT | RTL_QUERY_REGISTRY_TYPECHECK, L"DoNotCreateDataFiles", &g_DoNotCreateDataFiles, (REG_DWORD << RTL_QUERY_REGISTRY_TYPECHECK_SHIFT) | REG_DWORD, &g_DoNotCreateDataFiles, sizeof(ULONG)},
+         { NULL,   RTL_QUERY_REGISTRY_DIRECT | RTL_QUERY_REGISTRY_TYPECHECK, L"DisableToneGenerator", &g_DisableToneGenerator, (REG_DWORD << RTL_QUERY_REGISTRY_TYPECHECK_SHIFT) | REG_DWORD, &g_DisableToneGenerator, sizeof(ULONG)},
+         { NULL,   0,                                                        NULL,                    NULL,                    0,                                                             NULL,                    0}
+     };
+@@ -651,21 +650,11 @@ InstallAllCaptureFilters(
+     _In_ PADAPTERCOMMON _pAdapterCommon
+ )
+ {
+-    NTSTATUS            ntStatus;
+-    PENDPOINT_MINIPAIR* ppAeMiniports = g_CaptureEndpoints;
+-
+     PAGED_CODE();
+-
+-    for (ULONG i = 0; i < g_cCaptureEndpoints; ++i, ++ppAeMiniports)
+-    {
+-        ntStatus = InstallEndpointCaptureFilters(_pDeviceObject, _pIrp, _pAdapterCommon, *ppAeMiniports);
+-        IF_FAILED_JUMP(ntStatus, Exit);
+-    }
+-
+-    ntStatus = STATUS_SUCCESS;
+-
+-Exit:
+-    return ntStatus;
++    UNREFERENCED_PARAMETER(_pDeviceObject);
++    UNREFERENCED_PARAMETER(_pIrp);
++    UNREFERENCED_PARAMETER(_pAdapterCommon);
++    return STATUS_SUCCESS;
+ }
+ 
+ //=============================================================================

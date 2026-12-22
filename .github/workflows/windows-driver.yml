@@ -1,0 +1,61 @@
+name: Experimental Windows driver
+on:
+  push:
+    branches: [feature/windows-wasapi]
+    paths:
+      - 'driver/windows/**'
+      - '.github/workflows/windows-driver.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/Windows-driver-samples
+          ref: bc620750290b6bd463a8168ade5e54255ab9cac7
+          path: wdk-reference
+          sparse-checkout: audio/simpleaudiosample
+          persist-credentials: false
+      - uses: microsoft/setup-msbuild@v2
+      - name: Apply reviewed source changes
+        shell: pwsh
+        run: |
+          git -C wdk-reference apply --check "$env:GITHUB_WORKSPACE/driver/windows/render-only.patch"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C wdk-reference apply "$env:GITHUB_WORKSPACE/driver/windows/render-only.patch"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $inf = Get-Content wdk-reference/audio/simpleaudiosample/Source/Main/SimpleAudioSample.inx -Raw
+          if ($inf -notmatch 'ROOT\\SOUNDAVEN_AUDIO' -or $inf -match 'AddInterface=.*KSCATEGORY_CAPTURE') { throw 'Unexpected endpoint registration' }
+      - name: Restore pinned Microsoft WDK and SDK
+        working-directory: wdk-reference
+        shell: pwsh
+        run: |
+          nuget restore packages.config -PackagesDirectory packages -NonInteractive
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build x64 development driver (not production signed)
+        working-directory: wdk-reference
+        shell: pwsh
+        run: |
+          msbuild audio/simpleaudiosample/SimpleAudioSample.sln /m /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $sys = Get-ChildItem audio/simpleaudiosample -Recurse -Filter SoundAvenAudio.sys
+          if (!$sys) { throw 'Missing driver binary' }
+          $sys | Get-FileHash -Algorithm SHA256
+      - name: Retain build logs and unsigned validation artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: soundaven-driver-x64-lab-only
+          path: |
+            wdk-reference/audio/simpleaudiosample/**/SoundAvenAudio.sys
+            wdk-reference/audio/simpleaudiosample/**/SimpleAudioSample.inf
+            wdk-reference/audio/simpleaudiosample/**/SoundAvenAudio.cat
+            driver/windows/LICENSE-MS-PL
+          if-no-files-found: error
+          retention-days: 7
+
