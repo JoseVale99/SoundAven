@@ -45,8 +45,8 @@ Detection relies on node names, descriptions and form factors. Some models need 
 
 Drag a point up or down within ±12 dB. Right-click to zero it. Switching modes interpolates gains on a logarithmic frequency scale. Save a copy before reducing the band count to preserve narrow adjustments. The curve connects gain settings. The spectrum above it measures processed audio.
 
-- **Save preset** stores the band count, gains, preamp, parametric filter, five effects and bypass. Enter a new name to keep a variation. **Update preset** replaces the named custom entry. Factory names are reserved.
-- **Save session** writes the startup state without changing the library. **Restore** recalls that state. Saving a named preset also saves the session.
+- **Save as preset** stores the band count, gains, preamp, parametric filter, five effects and bypass. Enter a new name to keep a variation. **Update preset** replaces the named custom entry. Factory names are reserved.
+- **Remember on launch** writes the startup state without changing the library. **Undo changes** returns to the last selected or saved settings. Saving a named preset also saves the session. The status line indicates unsaved changes and unavailable actions are disabled. Search the preset selector by name; personal presets appear first with a star.
 - **Settings** offers 34 themes, six featured cards, a separate saved custom palette, background/text/accent colors, and English or Spanish. The title bar supports dragging and double-click maximization.
 
 Profiles, session and appearance live in presets-v1.json, profile-v1.json and appearance-v1.json under `$XDG_CONFIG_HOME/timbryx` or `~/.config/timbryx`. Existing ten-band arrays remain compatible.
@@ -67,7 +67,7 @@ cargo run --locked -- --service
 cargo run --locked -- --settings
 ```
 
-Pass a PipeWire node name after --service to choose an output. The service reads saved session changes every 300 ms. Only one engine runs per user. With the service running, open the GUI using --settings to avoid starting a second engine, then return to the mixer and use Save session. Live meters require the GUI engine. The [systemd template](packaging/timbryx.service) is optional.
+Pass a PipeWire node name after --service to choose an output. The service reads saved session changes every 300 ms. Only one engine runs per user. With the service running, open the GUI using --settings to avoid starting a second engine, then return to the mixer and use Remember on launch. Live meters require the GUI engine. The [systemd template](packaging/timbryx.service) is optional.
 
 ## Development and verification
 

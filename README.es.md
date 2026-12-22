@@ -32,7 +32,7 @@ La detección usa nombre, descripción y tipo publicados por PipeWire. Algunos d
 
 Configuración ofrece 34 temas con seis destacados, una galería completa y un editor separado para guardar tu propia paleta de fondo, texto y acento. Guarda los cambios o cancela la vista previa. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --release --locked -- --settings`.
 
-Haz clic derecho en una banda o pulsa el porcentaje de un efecto para llevarlo a cero. La casilla de efecto recupera su última intensidad durante la sesión. Guardar sesión sobrescribe el perfil local en $XDG_CONFIG_HOME/timbryx/profile-v1.json (por defecto ~/.config/timbryx). Restaurar lo recupera. El inicio también lo carga.
+Haz clic derecho en una banda o pulsa el porcentaje de un efecto para llevarlo a cero. La casilla de efecto recupera su última intensidad durante la sesión. **Recordar al iniciar** escribe los ajustes que se recuperan al abrir SoundAven en $XDG_CONFIG_HOME/timbryx/profile-v1.json (por defecto ~/.config/timbryx). **Deshacer cambios** vuelve a los últimos ajustes seleccionados o guardados.
 
 ## Cerrar la ventana y seguir escuchando
 
@@ -61,7 +61,7 @@ El espectro se pausa mientras eliges un perfil o tema. El audio sigue procesánd
 
 El selector superior reúne 12 perfiles de fábrica y tus perfiles locales. Arrastra una banda para cambiar su ganancia entre −12 y +12 dB. Con el botón derecho la devuelves a cero. La curva conecta las ganancias configuradas, no representa una medición acústica.
 
-Escribe un nombre nuevo y pulsa **Guardar perfil** para conservar el número de bandas, ganancias, preamplificación, filtro paramétrico, efectos y bypass. Selecciona un perfil propio y pulsa **Actualizar perfil** para sobrescribirlo o escribe otro nombre para guardar una copia. Los nombres de fábrica están reservados. La biblioteca se conserva en presets-v1.json, junto al archivo de sesión. **Guardar sesión** actualiza únicamente el estado de inicio y el perfil que lee el servicio. **Restaurar** vuelve a ese estado.
+Escribe un nombre nuevo y pulsa **Guardar como perfil** para conservar el número de bandas, ganancias, preamplificación, filtro paramétrico, efectos y bypass. Selecciona un perfil propio y pulsa **Actualizar perfil** para sobrescribirlo o escribe otro nombre para guardar una copia. Los nombres de fábrica están reservados. La biblioteca se conserva en presets-v1.json, junto al archivo de sesión. **Recordar al iniciar** actualiza únicamente el estado de inicio y el perfil que lee el servicio. La línea de estado indica si hay cambios sin guardar y las acciones no disponibles se desactivan. Busca perfiles por nombre en el selector; los perfiles personales aparecen primero con una estrella.
 
 La barra superior incluye cerrar, minimizar y maximizar/restaurar a la izquierda. Arrastra desde el título para mover la ventana o haz doble clic para alternar la maximización.
 

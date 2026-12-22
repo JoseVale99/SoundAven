@@ -50,6 +50,7 @@ struct App {
     profile_dialog: bool,
     s: Settings,
     saved_s: Settings,
+    session_s: Settings,
     pending_close: Option<CloseIntent>,
     close_error: Option<String>,
     devices: Vec<String>,
@@ -79,8 +80,41 @@ struct App {
     all_themes: bool,
     menu_open: bool,
     theme: std::cell::OnceCell<Theme>,
-    names: std::cell::OnceCell<Vec<String>>,
+    names: std::cell::OnceCell<combo_box::State<ProfileChoice>>,
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ProfileChoice {
+    name: String,
+    personal: bool,
+}
+
+impl std::fmt::Display for ProfileChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.personal {
+            write!(f, "★ {}", self.name)
+        } else {
+            f.write_str(&self.name)
+        }
+    }
+}
+
+fn profile_choices(bank: &profiles::Bank) -> Vec<ProfileChoice> {
+    let mut entries: Vec<_> = bank
+        .keys()
+        .map(|name| ProfileChoice {
+            name: name.clone(),
+            personal: !profiles::is_factory(name),
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        b.personal
+            .cmp(&a.personal)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    entries
+}
+
 #[derive(Debug, Clone)]
 enum Msg {
     Tray(tray::Event),
@@ -108,6 +142,7 @@ enum Msg {
     Toggle,
     Save,
     Load,
+    UndoEdits,
     Tick,
     Lang,
     Automatic(bool),
@@ -163,6 +198,21 @@ where
     .clip(true)
     .into()
 }
+fn profile_button_style(theme: &Theme, status: button::Status, primary: bool) -> button::Style {
+    if status == button::Status::Disabled {
+        let mut style = soft(theme, status);
+        style.background = Some(theme.palette().text.scale_alpha(0.055).into());
+        style.text_color = theme.palette().text.scale_alpha(0.45);
+        style.border.color = theme.palette().text.scale_alpha(0.10);
+        style.border.width = 1.;
+        style
+    } else if primary {
+        action(theme, status)
+    } else {
+        soft(theme, status)
+    }
+}
+
 fn path() -> std::path::PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(Into::into)
@@ -242,6 +292,22 @@ impl App {
     }
     fn device_profiles_path() -> std::path::PathBuf {
         path().with_file_name("device-profiles-v1.json")
+    }
+
+    fn has_audio_edits(&self) -> bool {
+        self.s != self.saved_s
+    }
+
+    fn can_remember_session(&self) -> bool {
+        self.has_audio_edits() || self.s != self.session_s
+    }
+
+    fn can_store_profile(&self) -> bool {
+        let name = self.name.trim();
+        !name.is_empty()
+            && !name.chars().any(char::is_control)
+            && !profiles::is_factory(name)
+            && self.bank.get(name) != Some(&self.s)
     }
 
     fn bindable_profile(&self) -> Option<&String> {
@@ -383,13 +449,16 @@ impl App {
                 }
             }
             Msg::Store => {
+                if !self.can_store_profile() {
+                    return;
+                }
                 let name = self.name.trim().to_owned();
                 match profiles::save(&name, self.s) {
                     Ok(bank) => {
                         self.bank = bank;
                         self.names.take();
                         self.selected = Some(name);
-                        self.update(Msg::Save)
+                        self.save_session();
                     }
                     Err(e) => self.status = e.to_string(),
                 }
@@ -578,7 +647,14 @@ impl App {
                 }
             }
             Msg::Save => {
-                self.save_session();
+                if self.can_remember_session() {
+                    self.save_session();
+                }
+            }
+            Msg::UndoEdits => {
+                if self.has_audio_edits() {
+                    self.update(Msg::Set(self.saved_s));
+                }
             }
             Msg::Load => match std::fs::read(path())
                 .ok()
@@ -588,6 +664,7 @@ impl App {
                 Some(s) => {
                     self.update(Msg::Set(s));
                     self.saved_s = s;
+                    self.session_s = s;
                     self.selected = self
                         .bank
                         .iter()
@@ -636,7 +713,13 @@ impl App {
         {
             Ok(()) => {
                 self.saved_s = self.s;
-                self.status = "✓".into();
+                self.session_s = self.s;
+                self.status = if self.look.es {
+                    "Ajustes guardados para el próximo inicio"
+                } else {
+                    "Settings saved for next launch"
+                }
+                .into();
                 true
             }
             Err(e) => {
@@ -1446,11 +1529,28 @@ impl App {
         }
         let bars = canvas(plot::Spectrum(self.bands)).width(Fill).height(Fill);
         let name = self.name.trim();
-        let can_save = !name.is_empty() && !profiles::is_factory(name);
+        let can_save = self.can_store_profile();
+        let has_edits = self.has_audio_edits();
+        let can_remember = self.can_remember_session();
+        let updating = self.bank.contains_key(name) && !profiles::is_factory(name);
+        let edit_status = if has_edits {
+            t("● Unsaved changes", "● Cambios sin guardar")
+        } else if can_remember {
+            t(
+                "Preset ready · not saved for next launch",
+                "Perfil listo · no recordado al iniciar",
+            )
+        } else {
+            t("✓ No unsaved changes", "✓ Sin cambios pendientes")
+        };
+        let choices = self
+            .names
+            .get_or_init(|| combo_box::State::new(profile_choices(&self.bank)));
         let selected = self
             .selected
             .as_ref()
-            .filter(|k| self.bank.get(*k) == Some(&s));
+            .filter(|k| self.bank.get(*k) == Some(&s))
+            .and_then(|name| choices.options().iter().find(|entry| &entry.name == name));
         let panel = |t: &Theme| container::Style {
             background: Some(
                 if t.extended_palette().is_dark {
@@ -1484,13 +1584,38 @@ impl App {
         }
         column![
             row![
-                container(selector(
-                    self.names
-                        .get_or_init(|| self.bank.keys().cloned().collect()),
-                    selected,
-                    t("Custom", "Personalizado"),
-                    Msg::Select
-                ))
+                container(tooltip(
+                    combo_box(
+                        choices,
+                        t("Search presets…", "Buscar perfiles…"),
+                        selected,
+                        |entry| Msg::Select(entry.name)
+                    )
+                    .size(15)
+                    .padding(10)
+                    .icon(text_input::Icon {
+                        font: iced::Font::DEFAULT,
+                        code_point: '⌕',
+                        size: Some(iced::Pixels(17.)),
+                        spacing: 6.,
+                        side: text_input::Side::Left,
+                    })
+                    .input_style(|theme, status| {
+                        let mut style = text_input::default(theme, status);
+                        style.border.radius = 8.into();
+                        style.icon = theme.palette().primary;
+                        style
+                    })
+                    .menu_height(iced::Length::Fixed(300.))
+                    .on_open(Msg::Menu(true))
+                    .on_close(Msg::Menu(false))
+                    .width(Fill),
+                    text(t(
+                        "Search by name · ★ Your own presets",
+                        "Busca por nombre · ★ Tus perfiles personales"
+                    )).size(12),
+                    tooltip::Position::Bottom
+                ).style(container::rounded_box))
                 .width(iced::Length::FillPortion(2)),
                 button(t("Import", "Importar"))
                     .style(soft)
@@ -1608,29 +1733,56 @@ impl App {
                 text_input(t("Name your preset", "Nombre de tu perfil"), &self.name)
                     .on_input(Msg::Name)
                     .padding(10),
-                button(if self.bank.contains_key(name) && can_save {
-                    t("Update preset", "Actualizar perfil")
-                } else {
-                    t("Save preset", "Guardar perfil")
-                })
-                .style(if can_save { action } else { soft })
-                .padding([8, 13])
-                .on_press_maybe(can_save.then_some(Msg::Store)),
-                button(t("Save session", "Guardar sesión"))
-                    .style(soft)
-                    .padding([8, 13])
-                    .on_press(Msg::Save),
-                button(t("Restore", "Restaurar"))
-                    .style(soft)
-                    .padding([8, 13])
-                    .on_press(Msg::Load),
+                tooltip(
+                    button(text(if updating {
+                        t("Update preset", "Actualizar perfil")
+                    } else {
+                        t("Save as preset", "Guardar como perfil")
+                    }).size(14))
+                    .style(move |theme, status| profile_button_style(theme, status, can_save))
+                    .padding([8, 10])
+                    .on_press_maybe(can_save.then_some(Msg::Store)),
+                    text(if updating {
+                        t("Replace the named personal preset with these adjustments.", "Reemplaza el perfil personal indicado con estos ajustes.")
+                    } else {
+                        t("Enter a new name to save these adjustments as a reusable preset.", "Escribe un nombre nuevo para guardar estos ajustes como perfil.")
+                    }).size(12),
+                    tooltip::Position::Top
+                ).style(container::rounded_box),
+                tooltip(
+                    button(text(t("Remember on launch", "Recordar al iniciar")).size(14))
+                        .style(move |theme, status| profile_button_style(theme, status, can_remember && !can_save))
+                        .padding([8, 10])
+                        .on_press_maybe(can_remember.then_some(Msg::Save)),
+                    text(t(
+                        "Use these settings next time you open SoundAven, without replacing a preset.",
+                        "Usa estos ajustes al volver a abrir SoundAven, sin reemplazar un perfil."
+                    )).size(12),
+                    tooltip::Position::Top
+                ).style(container::rounded_box),
+                tooltip(
+                    button(text(t("Undo changes", "Deshacer cambios")).size(14))
+                        .style(|theme, status| profile_button_style(theme, status, false))
+                        .padding([8, 10])
+                        .on_press_maybe(has_edits.then_some(Msg::UndoEdits)),
+                    text(t("Return to the last selected or saved settings.", "Vuelve a los últimos ajustes seleccionados o guardados.")).size(12),
+                    tooltip::Position::Top
+                ).style(container::rounded_box),
                 checkbox(s.bypass)
                     .label("Bypass")
                     .on_toggle(move |bypass| Msg::Set(Settings { bypass, ..s }))
             ]
             .align_y(Center)
             .spacing(12),
-            text(&self.status).size(12).height(15)
+            row![
+                text(edit_status).size(12).color(if has_edits {
+                    self.palette().primary
+                } else {
+                    self.palette().text.scale_alpha(0.75)
+                }),
+                Space::new().width(Fill),
+                text(&self.status).size(12)
+            ].align_y(Center).spacing(8).height(17)
         ]
         .height(Fill)
         .spacing(if compact { 6 } else { 10 })
@@ -1834,6 +1986,57 @@ mod tests {
     }
 
     #[test]
+    fn searchable_profile_list_keeps_personal_and_all_factory_names() {
+        let mut bank = profiles::factory();
+        for i in 0..50 {
+            bank.insert(format!("Personal Mix {i:02}"), Settings::default());
+        }
+        let entries = profile_choices(&bank);
+        assert_eq!(entries.len(), 62);
+        assert!(entries[..50].iter().all(|entry| entry.personal));
+        assert!(entries[50..].iter().all(|entry| !entry.personal));
+        assert!(entries.iter().any(|e| e.name == "Electronic"));
+        assert_eq!(entries[0].to_string(), "★ Personal Mix 00");
+    }
+
+    #[test]
+    fn profile_actions_follow_actual_edits_and_selected_baseline() {
+        let mut a = App::default();
+        a.bank = profiles::factory();
+        assert!(!a.has_audio_edits());
+        assert!(!a.can_remember_session());
+        assert!(!a.can_store_profile());
+        a.update(Msg::Select("Rock".into()));
+        let selected = a.s;
+        assert!(!a.has_audio_edits());
+        assert_eq!(a.can_remember_session(), selected != a.session_s);
+        a.update(Msg::Set(Settings {
+            pre: -11,
+            ..selected
+        }));
+        assert!(a.has_audio_edits() && a.can_remember_session());
+        assert!(!a.can_store_profile());
+        a.update(Msg::Name("My Rock".into()));
+        assert!(a.can_store_profile());
+        a.update(Msg::UndoEdits);
+        assert_eq!(a.s, selected);
+        assert!(!a.has_audio_edits());
+        a.bank.insert("My Rock".into(), selected);
+        a.update(Msg::Select("My Rock".into()));
+        assert!(!a.can_store_profile());
+        a.update(Msg::Set(Settings {
+            pre: -11,
+            ..selected
+        }));
+        assert!(a.can_store_profile());
+        a.update(Msg::UndoEdits);
+        assert!(!a.can_store_profile());
+        assert_eq!(a.s, selected);
+        a.update(Msg::Name("Rock".into()));
+        assert!(!a.can_store_profile());
+    }
+
+    #[test]
     fn returning_to_saved_settings_needs_no_exit_prompt() {
         let mut a = App::default();
         let previous = a.s;
@@ -1951,6 +2154,9 @@ mod tests {
         a.update(Msg::Store);
         assert_eq!(profiles::read().unwrap()["Mi música"], edited);
         assert_eq!(a.saved_s, edited);
+        assert_eq!(a.session_s, edited);
+        assert!(!a.can_remember_session());
+        assert!(!a.can_store_profile());
         assert!(profiles::save("Music", edited).is_err());
         edited.fx[2] = 75;
         a.update(Msg::Set(edited));
