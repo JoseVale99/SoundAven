@@ -7,6 +7,8 @@ mod audio;
 mod routing;
 #[cfg(target_os = "linux")]
 #[path = "../src/spectrum.rs"]
+// This headless probe uses the meter, not the GUI display ballistics.
+#[allow(dead_code)]
 mod spectrum;
 #[cfg(target_os = "linux")]
 fn main() {
