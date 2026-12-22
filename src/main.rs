@@ -1624,11 +1624,17 @@ impl App {
         {
             let hint = [
                 t("Presence at 3.6 kHz", "Presencia en 3,6 kHz"),
-                t("Cross-channel reflections", "Reflexiones entre canales"),
-                t("Widen the stereo image", "Amplía la imagen estéreo"),
                 t(
-                    "Compress peaks and raise quiet passages",
-                    "Comprime picos y eleva pasajes suaves",
+                    "Stereo room reflections and concert-hall tail",
+                    "Reflejos estéreo y reverberación de sala",
+                ),
+                t(
+                    "Widen the stereo image while preserving the center",
+                    "Amplía el estéreo y conserva el centro",
+                ),
+                t(
+                    "Lift quiet passages and control loud peaks",
+                    "Eleva pasajes suaves y controla picos fuertes",
                 ),
                 t("Boost around 85 Hz", "Refuerzo alrededor de 85 Hz"),
             ][i];

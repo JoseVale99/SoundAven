@@ -133,6 +133,59 @@ impl Bell {
     }
 }
 const FADE: usize = 480;
+
+// Four decorrelated delays form a damped feedback delay network. The
+// orthogonal feedback mix and per-line gains below unity keep the tail stable.
+// All storage is allocated when the engine starts, never on the audio thread.
+struct Room {
+    lines: [Vec<f64>; 4],
+    position: [usize; 4],
+    damped: [f64; 4],
+    low: [f64; 2],
+}
+impl Default for Room {
+    fn default() -> Self {
+        Self {
+            lines: [1423, 1783, 2069, 2557].map(|n| vec![0.; n]),
+            position: [0; 4],
+            damped: [0.; 4],
+            low: [0.; 2],
+        }
+    }
+}
+impl Room {
+    fn process(&mut self, input: [f64; 2]) -> [f64; 2] {
+        let mut high = input;
+        for (i, sample) in high.iter_mut().enumerate() {
+            self.low[i] += (*sample - self.low[i]) * 0.018;
+            *sample -= self.low[i];
+        }
+        let taps: [f64; 4] = std::array::from_fn(|i| self.lines[i][self.position[i]]);
+        for (d, tap) in self.damped.iter_mut().zip(taps) {
+            *d += (tap - *d) * 0.38;
+            if d.abs() < 1e-12 {
+                *d = 0.;
+            }
+        }
+        let [l, r] = high;
+        let injection = [l, r, (l + r) * 0.5, (l - r) * 0.5];
+        let sum = self.damped.iter().sum::<f64>() * 0.5;
+        // Roughly 1.8 s low-frequency T60; higher frequencies decay faster.
+        for (i, feedback) in [0.891, 0.866, 0.848, 0.815].into_iter().enumerate() {
+            self.lines[i][self.position[i]] =
+                (sum - self.damped[i]) * feedback + injection[i] * 0.5;
+            self.position[i] += 1;
+            if self.position[i] == self.lines[i].len() {
+                self.position[i] = 0;
+            }
+        }
+        [
+            (taps[0] + taps[2] - taps[3]) * 0.50,
+            (taps[1] + taps[2] + taps[3]) * 0.50,
+        ]
+    }
+}
+
 pub struct Engine {
     previous_len: usize,
     previous: [Bell; 34],
@@ -143,6 +196,8 @@ pub struct Engine {
     delay: Vec<[f64; 2]>,
     pos: usize,
     env: f64,
+    dynamic_gain: f64,
+    room: Room,
     level: f64,
     mix: f64,
     s: Settings,
@@ -159,6 +214,8 @@ impl Default for Engine {
             delay: vec![[0.; 2]; 1777],
             pos: 0,
             env: 0.,
+            dynamic_gain: 1.,
+            room: Room::default(),
             level: 1.,
             mix: 0.,
             s: Settings::default(),
@@ -238,24 +295,34 @@ impl Engine {
                     self.configure(next)
                 }
             }
-            // Stagger early reflections by ear and diffuse the late return.
+            // Dynamics applies a linked gain to both channels before the wet
+            // return. Quiet passages get more lift than already-loud ones.
+            let peak = y[0].abs().max(y[1].abs());
+            self.env += (peak - self.env) * if peak > self.env { 0.01 } else { 0.00015 };
+            let target_gain = 1. + boost * (2.1 / (1. + self.env * 6.) - 0.50);
+            let speed = if target_gain < self.dynamic_gain {
+                0.015
+            } else {
+                0.002
+            };
+            self.dynamic_gain += (target_gain - self.dynamic_gain) * speed;
+            y[0] *= self.dynamic_gain;
+            y[1] *= self.dynamic_gain;
+
+            // Stagger early reflections, then add the longer diffuse tail.
+            // Only wet audio is delayed; the original signal is immediate.
             let early_l = self.delay[(self.pos + 966) % self.delay.len()][1];
             let early_r = self.delay[(self.pos + 674) % self.delay.len()][0];
             let [l, r] = self.delay[self.pos];
-            self.delay[self.pos] = [
-                y[0] + r * 0.43 + early_l * 0.16,
-                y[1] + l * 0.43 + early_r * 0.16,
-            ];
+            self.delay[self.pos] = y;
             self.pos = (self.pos + 1) % self.delay.len();
-            let side = (y[0] - y[1]) * width * 0.25;
-            y[0] += side + (early_l * 0.20 + r * 0.25) * room;
-            y[1] += -side + (early_r * 0.20 + l * 0.25) * room;
-            let peak = y[0].abs().max(y[1].abs());
-            self.env += (peak - self.env) * if peak > self.env { 0.01 } else { 0.00015 };
-            let gain = (1. + boost * 0.65) / (1. + boost * (self.env - 0.18).max(0.) * 1.8);
+            let late = self.room.process(y);
+            let side = (y[0] - y[1]) * width * 0.38;
+            y[0] += side + (early_l * 0.26 + r * 0.28 + late[0]) * room;
+            y[1] += -side + (early_r * 0.26 + l * 0.28 + late[1]) * room;
             self.mix += ((!self.s.bypass as u8) as f64 - self.mix) * 0.005;
             for i in 0..2 {
-                y[i] = dry[i] + self.mix * (y[i] * gain - dry[i]);
+                y[i] = dry[i] + self.mix * (y[i] - dry[i]);
             }
             let scale = 1. / y[0].abs().max(y[1].abs()).max(1.);
             limited |= scale < 1.;
@@ -411,4 +478,68 @@ fn audible_effects_and_extremes() {
     a[4000] = [0.2; 2];
     e.process(&mut a);
     assert!(a[4811][0] > 0.03 && a[5103][1] > 0.03 && a[5777][0] > 0.04);
+}
+
+#[test]
+fn room_has_a_diffuse_stereo_tail_without_delaying_the_direct_signal() {
+    fn response(amount: u8) -> Vec<[f32; 2]> {
+        let mut e = Engine::default();
+        e.configure(Settings {
+            fx: [0, amount, 0, 0, 0],
+            ..Default::default()
+        });
+        let mut a = vec![[0.; 2]; 144000];
+        a[4000] = [0.2, 0.1];
+        e.process(&mut a);
+        a
+    }
+    let dry = response(0);
+    let mid = response(50);
+    let wet = response(100);
+    assert_eq!(dry[4000], [0.2, 0.1]);
+    assert!((wet[4000][0] - 0.2).abs() < 1e-5);
+    let energy = |a: &[[f32; 2]], range: std::ops::Range<usize>| {
+        a[range]
+            .iter()
+            .flat_map(|frame| frame.iter())
+            .map(|x| x * x)
+            .sum::<f32>()
+    };
+    let late = 16000..40000;
+    assert_eq!(energy(&dry, late.clone()), 0.);
+    assert!(energy(&mid, late.clone()) > 1e-7);
+    assert!(energy(&wet, late.clone()) > 3.8 * energy(&mid, late));
+    assert!(wet[5000..40000].iter().any(|x| (x[0] - x[1]).abs() > 0.001));
+    assert!(energy(&wet, 120000..144000) < energy(&wet, 16000..40000) * 0.001);
+    assert!(wet.iter().flatten().all(|x| x.is_finite() && x.abs() <= 1.));
+}
+
+#[test]
+fn dynamics_lifts_quiet_passages_more_than_loud_ones_and_width_preserves_mono() {
+    fn level(amount: u8, amp: f32) -> f32 {
+        let mut e = Engine::default();
+        e.configure(Settings {
+            fx: [0, 0, 0, amount, 0],
+            ..Default::default()
+        });
+        let mut a = vec![[amp, amp]; 48000];
+        e.process(&mut a);
+        a[47999][0]
+    }
+    let quiet = level(100, 0.04) / 0.04;
+    let loud = level(100, 0.8) / 0.8;
+    assert!(quiet > 1.9 && quiet > loud * 2.);
+    assert!(level(50, 0.04) > level(0, 0.04));
+    let mut e = Engine::default();
+    e.configure(Settings {
+        fx: [0, 0, 100, 0, 0],
+        ..Default::default()
+    });
+    let mut mono = [[0.25, 0.25]; 4096];
+    e.process(&mut mono);
+    assert!((mono[4095][0] - 0.25).abs() < 1e-5);
+    let mut stereo = [[0.2, -0.1]; 4096];
+    e.process(&mut stereo);
+    assert!(stereo[4095][0] - stereo[4095][1] > 0.50);
+    assert!((stereo[4095][0] + stereo[4095][1] - 0.1).abs() < 1e-5);
 }
