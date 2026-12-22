@@ -137,7 +137,12 @@ export function drawMixer(time: number) {
   ]) {
     box(x, y, w, h, surface, 12, "#363431");
   }
-  label(t("ESPECTRO", "SPECTRUM"), 32, 190, 12);
+  // Simulated media, drawn once so meter updates never move the controls.
+  chip("|◀", 32, 180, 30, 22, false, 12);
+  chip("Ⅱ", 68, 180, 30, 22, true, 12);
+  chip("▶|", 104, 180, 30, 22, false, 12);
+  label("♫", 142, 191, 16, accent);
+  label("Horizonte  ·  SoundAven", 164, 191, 14);
   const effects = [
     t("Claridad", "Clarity"),
     t("Ambiente", "Room"),
