@@ -3,11 +3,11 @@
 set -euo pipefail
 test "$(uname -m)" = x86_64
 version=0.1.0
-release=0.dev7
+release=0.dev8
 out=$PWD/target/dist
 work=$(mktemp -d "$PWD/target/package.XXXXXX")
 root=$work/tree
-name=timbryx-$version-dev7-x86_64
+name=timbryx-$version-dev8-x86_64
 mkdir -p "$out"
 bin=target/release/timbryx
 test -x "$bin"
@@ -63,7 +63,7 @@ cp -a "$root" "$work/deb"
 mkdir "$work/deb/DEBIAN"
 cat > "$work/deb/DEBIAN/control" <<CONTROL
 Package: timbryx
-Version: $version~dev7
+Version: $version~dev8
 Section: sound
 Priority: optional
 Architecture: amd64
@@ -73,7 +73,7 @@ Depends: pulseaudio-utils, libc6 (>= $glibc), libgcc-s1, libpipewire-0.3-0 | lib
 Description: Stereo equalizer for PipeWire
  Local development build with an Iced mixer and optional user service.
 CONTROL
-dpkg-deb --root-owner-group -Zxz --build "$work/deb" "$out/timbryx_${version}~dev7_amd64.deb"
+dpkg-deb --root-owner-group -Zxz --build "$work/deb" "$out/timbryx_${version}~dev8_amd64.deb"
 runtime=target/tools/runtime-x86_64
 bash packaging/fetch-runtime.sh
 cp -a "$root" "$work/AppDir"

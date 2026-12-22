@@ -6,7 +6,7 @@
 
 ![Timbryx processing a test signal with a custom 31-band profile](docs/mixer.png)
 
-The screenshot shows a user profile called Studio and a live test signal on an isolated PipeWire server. Studio is an example, separate from the 12 factory presets.
+The mixer shows the Electronic preset converted to 31 bands, with a test signal on a private PipeWire server. Use the 10, 15 and 31 buttons to change resolution. The visualizer pauses while you select a preset or preview themes. Audio processing continues.
 
 ## Run locally
 
@@ -16,7 +16,7 @@ Use a current stable Rust toolchain, Cargo, a C compiler, pkg-config and PipeWir
 cargo run --release --locked
 ```
 
-1. Turn the volume down. Select your physical output in Timbryx and click the round power button.
+1. Turn the volume down. Select your physical output in Timbryx and click the round power button next to Settings.
 2. The mixer uses `pactl` (pulseaudio-utils) and pipewire-pulse to connect compatible players on that output at startup and when playback starts. Your system default stays unchanged. Disable automatic connection in Settings before starting the engine to route manually.
 3. Watch for **Processing audio** and a moving spectrum. If silent, select Timbryx in the player's output settings. Keep Timbryx's own playback on the physical output. Disable Bypass to hear changes.
 

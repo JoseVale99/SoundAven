@@ -126,3 +126,11 @@ Para repetir la prueba, tools/headphone-probe.py admite --attach PID junto al no
 En Ubuntu 22.04 aislado con Xvfb, Openbox y una salida virtual de PipeWire, un reproductor de prueba ya activo pasó a Timbryx al encender el motor. Se respetó su cambio manual a la salida original al iniciar un segundo reproductor, que sí se conectó automáticamente. Una senoide de 1 kHz con amplitud 0,05 alcanzó 0,09976 tras aplicar +6 dB. El espectro mostró señal. Se revisó el mezclador sin scroll a 1000 × 700 y 940 × 580.
 
 Muestra de cinco segundos con ventana visible, mismo tono y perfil, compilaciones optimizadas. dev6 registró 28 ticks y 21 588 KiB RSS. dev7 registró 23 ticks y 24 720 KiB RSS. A 100 ticks/s equivalen al 5,6 % y 4,6 % de un núcleo respectivamente. Es una comparación breve con salida virtual, sin medir latencia física ni fluidez en KWin. Las pruebas del DSP cubren los extremos de 31 Hz y 16 kHz, Claridad, Graves y la respuesta a impulso de Ambiente.
+
+### dev8 · respuesta del mezclador en KWin
+
+Fedora 45, KWin Wayland en una pantalla virtual privada de 1200 × 800, ventana de 1000 × 700, compilación optimizada. PipeWire recibió una señal de frecuencia variable a 48 kHz con salida virtual. Se comprobó el encendido desde la barra superior, la selección de Electronic y la secuencia de bandas 15 → 10 → 31 → 15 → 10 → 31. El rótulo Personalizado sustituyó al perfil sin superponerse. Las capturas de este directorio proceden de la prueba.
+
+Con WAYLAND_DEBUG se midió el intervalo entre soltar el botón de cada modo y el siguiente wl_surface.commit de la ventana. Los seis valores fueron 7,4, 7,5, 13,6, 8,1, 8,1 y 27,9 ms. Esta referencia puede incluir cuadros del espectro. No mide la presentación física ni la latencia del audio. En tres segundos de reproducción se registraron 16 ticks de CPU para Timbryx (5,3 % de un núcleo a 100 Hz).
+
+Se abrió Configuración, se seleccionó Aurora y se retiró el puntero con el audio activo. En tres segundos se contaron cero envíos de cuadros de la ventana y cuatro ticks de CPU (1,3 % de un núcleo). Dos capturas comparadas con la métrica AE dieron cero píxeles distintos. Al volver al mezclador y apagar el motor el reproductor regresó a la salida original.
