@@ -4,6 +4,8 @@
 use super::{OutputDevice, Pending};
 #[path = "windows_buffer.rs"]
 mod windows_buffer;
+#[path = "windows_devices.rs"]
+mod windows_devices;
 #[path = "windows_volume.rs"]
 mod windows_volume;
 use crate::{routing::Event, spectrum::Meter};
@@ -80,18 +82,26 @@ struct Endpoint {
     id: String,
     label: String,
     key: String,
+    form: Option<u32>,
 }
 fn endpoints(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
     let collection = enumerator
         .get_device_collection(Direction::Render)
         .map_err(err)?;
     let mut list = Vec::new();
+    let metadata = windows_devices::Metadata::open().ok();
     for item in &collection {
         let device = item.map_err(err)?;
         let id = device.get_id().map_err(err)?;
         let label = device.get_friendlyname().map_err(err)?;
         let key = label.clone();
-        list.push(Endpoint { id, label, key });
+        let form = metadata.as_ref().and_then(|m| m.form_factor(&id).ok());
+        list.push(Endpoint {
+            id,
+            label,
+            key,
+            form,
+        });
     }
     // Windows usually includes the driver in the name. Disambiguate duplicates.
     let keys: Vec<_> = list.iter().map(|d| d.key.clone()).collect();
@@ -102,15 +112,96 @@ fn endpoints(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
     }
     Ok(list)
 }
+fn preference_path() -> std::path::PathBuf {
+    crate::path().with_file_name("windows-output-v1.json")
+}
+fn sort_outputs(
+    list: &mut [Endpoint],
+    console: Option<&str>,
+    multimedia: Option<&str>,
+    last: Option<&str>,
+    communications: Option<&str>,
+) {
+    list.sort_by(|a, b| {
+        let key = |e: &Endpoint| {
+            let preferred = if Some(e.id.as_str()) == console {
+                0
+            } else if Some(e.id.as_str()) == multimedia {
+                1
+            } else if Some(e.id.as_str()) == last {
+                2
+            } else {
+                3
+            };
+            (
+                preferred,
+                windows_devices::rank(e.form, &e.label),
+                Some(e.id.as_str()) != communications,
+            )
+        };
+        key(a)
+            .cmp(&key(b))
+            .then_with(|| a.label.cmp(&b.label))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+}
 fn outputs(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
-    let default = enumerator
-        .get_default_device(Direction::Render)
-        .ok()
-        .and_then(|d| d.get_id().ok());
+    use wasapi::Role;
+    let default = |role| {
+        enumerator
+            .get_default_device_for_role(Direction::Render, role)
+            .ok()
+            .and_then(|d| d.get_id().ok())
+    };
+    let console = default(Role::Console);
+    let multimedia = default(Role::Multimedia);
+    let communications = default(Role::Communications);
+    let last = windows_devices::remembered(&preference_path());
     let mut list = endpoints(enumerator)?;
     list.retain(|d| !virtual_endpoint(&d.label));
-    list.sort_by_key(|d| Some(&d.id) != default.as_ref());
+    sort_outputs(
+        &mut list,
+        console.as_deref(),
+        multimedia.as_deref(),
+        last.as_deref(),
+        communications.as_deref(),
+    );
     Ok(list)
+}
+#[test]
+fn selects_earphones_over_digital_when_virtual_is_default() {
+    let e = |id: &str, label: &str, form| Endpoint {
+        id: id.into(),
+        label: label.into(),
+        key: label.into(),
+        form: Some(form),
+    };
+    let mut list = vec![
+        e("hdmi", "NVIDIA Digital Output", 9),
+        e("speakers", "Altavoces", 1),
+        e("headphones", "Auriculares", 3),
+    ];
+    sort_outputs(&mut list, Some("virtual"), Some("virtual"), None, None);
+    assert_eq!(list[0].id, "headphones");
+    sort_outputs(
+        &mut list,
+        Some("virtual"),
+        Some("virtual"),
+        Some("speakers"),
+        None,
+    );
+    assert_eq!(list[0].id, "speakers");
+    sort_outputs(
+        &mut list,
+        Some("hdmi"),
+        Some("virtual"),
+        Some("speakers"),
+        None,
+    );
+    assert_eq!(list[0].id, "hdmi");
+    list.retain(|d| d.id != "headphones");
+    sort_outputs(&mut list, Some("virtual"), None, Some("headphones"), None);
+    assert_eq!(list[0].id, "speakers");
 }
 pub fn endpoint_report() -> Result<Vec<String>, String> {
     let _com = Com::open()?;
@@ -155,12 +246,14 @@ struct DeviceWatcher {
     running: Arc<AtomicBool>,
     worker: thread::JoinHandle<()>,
     rx: mpsc::Receiver<Vec<Endpoint>>,
+    preference_tx: mpsc::Sender<String>,
 }
 impl DeviceWatcher {
-    fn start() -> Self {
+    fn start(initial: Option<String>) -> Self {
         let running = Arc::new(AtomicBool::new(true));
         let open = running.clone();
         let (tx, rx) = mpsc::sync_channel(1);
+        let (preference_tx, preference_rx) = mpsc::channel::<String>();
         let worker = thread::spawn(move || {
             let Ok(_com) = Com::open() else {
                 return;
@@ -168,7 +261,14 @@ impl DeviceWatcher {
             let Ok(en) = DeviceEnumerator::new() else {
                 return;
             };
+            let path = preference_path();
+            if let Some(id) = initial {
+                let _ = windows_devices::remember(&path, &id);
+            }
             while open.load(Ordering::Acquire) {
+                if let Some(id) = preference_rx.try_iter().last() {
+                    let _ = windows_devices::remember(&path, &id);
+                }
                 if let Ok(devices) = outputs(&en) {
                     let _ = tx.try_send(devices);
                 }
@@ -179,6 +279,7 @@ impl DeviceWatcher {
             running,
             worker,
             rx,
+            preference_tx,
         }
     }
 }
@@ -298,7 +399,7 @@ pub fn run(
     let mut engine = Engine::default();
     let mut bridge = ClockBridge::default();
     let mut prefilling = true;
-    let watcher = DeviceWatcher::start();
+    let watcher = DeviceWatcher::start(notify.as_ref().map(|_| output_id.clone()));
     let _priority = AudioPriority::enter();
     if let Some((tx, _)) = &notify {
         let _ = tx.send(Event::Devices(to_ui(&available)));
@@ -337,6 +438,10 @@ pub fn run(
                     playback = Playback::open(&en, &chosen.id)?;
                     output_id.clone_from(&chosen.id);
                     output_key.clone_from(&chosen.key);
+                    if notify.is_some() {
+                        let _ = watcher.preference_tx.send(output_id.clone());
+                        watcher.worker.thread().unpark();
+                    }
                     queue.clear();
                     bridge.reset();
                     prefilling = true;
