@@ -150,3 +150,7 @@ José aprobó la galería con seis temas destacados y un editor separado. Se inc
 ### Identidad SoundAven
 
 José eligió SoundAven como marca visible y azul lavanda (#A7B8F7) sobre grafito (#1C202A) para el icono fijo. Se mantienen las 34 paletas, perfiles y los identificadores técnicos de Timbryx. No se modifica el DSP ni se publican paquetes.
+
+### Protección de ajustes sin guardar
+
+Al modificar un perfil, la X de la ventana y Salir de la bandeja abren un diálogo en el idioma activo. Se puede guardar la sesión, descartar (restaurando los últimos ajustes seleccionados o guardados) o seguir editando. Un cierre con perfil intacto no pregunta. Un fallo de escritura conserva la alerta y el perfil editado. Las pruebas de la configuración usan un directorio temporal y simulan un fallo de escritura antes de permitir guardar de nuevo. Pasaron 24 pruebas y Clippy; falta la prueba visual completa con José. No se publican paquetes.

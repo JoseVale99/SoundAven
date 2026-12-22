@@ -10,6 +10,17 @@ enum Win {
     Max,
     Drag,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CloseIntent {
+    Hide,
+    Quit,
+}
+#[derive(Clone, Copy, Debug)]
+enum CloseChoice {
+    Save,
+    Discard,
+    Cancel,
+}
 use iced::widget::column;
 mod audio;
 mod look;
@@ -36,6 +47,9 @@ struct App {
     name: String,
     selected: Option<String>,
     s: Settings,
+    saved_s: Settings,
+    pending_close: Option<CloseIntent>,
+    close_error: Option<String>,
     devices: Vec<String>,
     scanning: bool,
     scan_error: Option<String>,
@@ -65,6 +79,7 @@ enum Msg {
     Focused(window::Id),
     Resized(f32),
     Window(Win),
+    CloseChoice(CloseChoice),
     Name(String),
     Select(String),
     Menu(bool),
@@ -189,7 +204,11 @@ impl App {
         })
     }
     fn showing_meter(&self) -> bool {
-        self.window.is_some() && !self.minimized && self.draft.is_none() && !self.menu_open
+        self.window.is_some()
+            && !self.minimized
+            && self.draft.is_none()
+            && !self.menu_open
+            && self.pending_close.is_none()
     }
     fn update(&mut self, m: Msg) {
         if matches!(
@@ -207,7 +226,7 @@ impl App {
             self.menu_open = false;
         }
         match m {
-            Msg::Window(_) | Msg::Tray(_) | Msg::Focused(_) => {}
+            Msg::Window(_) | Msg::Tray(_) | Msg::Focused(_) | Msg::CloseChoice(_) => {}
             Msg::Resized(height) => self.height = height,
             Msg::Name(v) => self.name = v.chars().take(48).collect(),
             Msg::Menu(open) => self.menu_open = open,
@@ -222,6 +241,7 @@ impl App {
             Msg::Select(n) => {
                 if let Some(s) = self.bank.get(&n).copied() {
                     self.update(Msg::Set(s));
+                    self.saved_s = s;
                     self.name = if profiles::is_factory(&n) {
                         String::new()
                     } else {
@@ -408,13 +428,7 @@ impl App {
                 }
             }
             Msg::Save => {
-                let p = path();
-                let tmp = p.with_extension("tmp");
-                self.status = std::fs::create_dir_all(p.parent().unwrap())
-                    .and_then(|_| std::fs::write(&tmp, serde_json::to_vec(&self.s)?))
-                    .and_then(|_| std::fs::rename(tmp, p))
-                    .map(|_| "✓".into())
-                    .unwrap_or_else(|e| e.to_string())
+                self.save_session();
             }
             Msg::Load => match std::fs::read(path())
                 .ok()
@@ -423,7 +437,7 @@ impl App {
             {
                 Some(s) => {
                     self.update(Msg::Set(s));
-
+                    self.saved_s = s;
                     self.selected = self
                         .bank
                         .iter()
@@ -437,6 +451,79 @@ impl App {
                 }
                 None => self.status = "Invalid profile".into(),
             },
+        }
+    }
+    fn save_session(&mut self) -> bool {
+        let p = path();
+        let tmp = p.with_extension("tmp");
+        match std::fs::create_dir_all(p.parent().unwrap())
+            .and_then(|_| std::fs::write(&tmp, serde_json::to_vec(&self.s)?))
+            .and_then(|_| std::fs::rename(tmp, p))
+        {
+            Ok(()) => {
+                self.saved_s = self.s;
+                self.status = "✓".into();
+                true
+            }
+            Err(e) => {
+                self.status = e.to_string();
+                false
+            }
+        }
+    }
+    fn request_close(&mut self, intent: CloseIntent) -> Task<Msg> {
+        if self.pending_close.is_some() {
+            return Task::none();
+        }
+        if self.s != self.saved_s {
+            self.pending_close = Some(intent);
+            self.close_error = None;
+            if self.window.is_none() || self.minimized {
+                return self.show();
+            }
+            return Task::none();
+        }
+        self.finish_close(intent)
+    }
+    fn finish_close(&mut self, intent: CloseIntent) -> Task<Msg> {
+        self.pending_close = None;
+        self.close_error = None;
+        match intent {
+            CloseIntent::Hide if self.tray_ready => {
+                self.minimized = false;
+                self.window
+                    .take()
+                    .map(window::close)
+                    .unwrap_or_else(Task::none)
+            }
+            _ => {
+                self.stop();
+                iced::exit()
+            }
+        }
+    }
+    fn decide_close(&mut self, choice: CloseChoice) -> Task<Msg> {
+        let Some(intent) = self.pending_close else {
+            return Task::none();
+        };
+        match choice {
+            CloseChoice::Cancel => {
+                self.pending_close = None;
+                self.close_error = None;
+                Task::none()
+            }
+            CloseChoice::Save => {
+                if self.save_session() {
+                    self.finish_close(intent)
+                } else {
+                    self.close_error = Some(self.status.clone());
+                    Task::none()
+                }
+            }
+            CloseChoice::Discard => {
+                self.update(Msg::Set(self.saved_s));
+                self.finish_close(intent)
+            }
         }
     }
     fn show(&mut self) -> Task<Msg> {
@@ -479,6 +566,21 @@ impl App {
     }
     fn dispatch(&mut self, m: Msg) -> Task<Msg> {
         use tray::Event;
+        if let Msg::CloseChoice(choice) = m {
+            return self.decide_close(choice);
+        }
+        if self.pending_close.is_some()
+            && !matches!(
+                m,
+                Msg::Tick
+                    | Msg::Resized(_)
+                    | Msg::Focused(_)
+                    | Msg::Outputs(_)
+                    | Msg::Tray(Event::Ready | Event::Lost | Event::Show)
+            )
+        {
+            return Task::none();
+        }
         let before = self.tray_state();
         match m {
             Msg::Scan | Msg::Refresh if !self.scanning => {
@@ -500,24 +602,17 @@ impl App {
                 bypass: !self.s.bypass,
                 ..self.s
             })),
-            Msg::Tray(Event::Quit) => {
-                self.stop();
-                return iced::exit();
-            }
+            Msg::Tray(Event::Quit) => return self.request_close(CloseIntent::Quit),
             Msg::Window(w) => {
                 let Some(id) = self.window else {
                     return Task::none();
                 };
                 return match w {
-                    Win::Close if self.tray_ready => {
-                        self.minimized = false;
-                        self.window = None;
-                        window::close(id)
-                    }
-                    Win::Close => {
-                        self.stop();
-                        iced::exit()
-                    }
+                    Win::Close => self.request_close(if self.tray_ready {
+                        CloseIntent::Hide
+                    } else {
+                        CloseIntent::Quit
+                    }),
                     Win::Min => {
                         self.minimized = true;
                         window::minimize(id, true)
@@ -627,7 +722,7 @@ impl App {
         // Only theme previews need a full-window background in the damage
         // history. Keep the mixer's spectrum updates local to its panel.
         let preview = self.draft.is_some();
-        container(column![bar, rule::horizontal(1), self.body()])
+        let base: Element<'_, Msg> = container(column![bar, rule::horizontal(1), self.body()])
             .width(Fill)
             .height(Fill)
             .style(move |t: &Theme| {
@@ -637,7 +732,70 @@ impl App {
                     container::Style::default()
                 }
             })
+            .into();
+        if let Some(intent) = self.pending_close {
+            let t = |en, es| if self.look.es { es } else { en };
+            let description = match intent {
+                CloseIntent::Hide => t(
+                    "Your audio adjustments have not been saved. Save them, discard them, or keep editing before hiding the window.",
+                    "No has guardado tus ajustes de audio. Guárdalos, descártalos o sigue editando antes de ocultar la ventana.",
+                ),
+                CloseIntent::Quit => t(
+                    "Your audio adjustments have not been saved. Do you want to save them before exiting?",
+                    "No has guardado tus ajustes de audio. ¿Quieres guardarlos antes de salir?",
+                ),
+            };
+            let dialog = container(
+                column![
+                    text(t("Unsaved changes", "Cambios sin guardar")).size(23),
+                    text(description).size(15),
+                    self.close_error.as_ref().map(|error| text(format!(
+                        "{}: {error}",
+                        t("Could not save", "No se pudo guardar")
+                    ))
+                    .size(13)),
+                    row![
+                        button(t("Keep editing", "Seguir editando"))
+                            .style(soft)
+                            .padding([9, 12])
+                            .on_press(Msg::CloseChoice(CloseChoice::Cancel)),
+                        Space::new().width(Fill),
+                        button(t("Discard", "Descartar"))
+                            .style(soft)
+                            .padding([9, 12])
+                            .on_press(Msg::CloseChoice(CloseChoice::Discard)),
+                        button(t("Save session", "Guardar sesión"))
+                            .style(action)
+                            .padding([9, 12])
+                            .on_press(Msg::CloseChoice(CloseChoice::Save))
+                    ]
+                    .spacing(8)
+                    .align_y(Center)
+                ]
+                .spacing(18),
+            )
+            .width(510)
+            .padding(22)
+            .style(|theme: &Theme| container::Style {
+                background: Some(theme.palette().background.into()),
+                border: iced::Border::default()
+                    .rounded(14)
+                    .width(1.)
+                    .color(theme.palette().text.scale_alpha(0.24)),
+                ..Default::default()
+            });
+            stack![
+                base,
+                opaque(
+                    container(dialog)
+                        .center(Fill)
+                        .style(|_| container::background(iced::Color::BLACK.scale_alpha(0.60)))
+                )
+            ]
             .into()
+        } else {
+            base
+        }
     }
     fn palette(&self) -> iced::theme::Palette {
         self.theme().palette()
@@ -1332,6 +1490,40 @@ mod tests {
         assert_eq!(app.s, audio);
     }
     #[test]
+    fn closing_only_prompts_for_unsaved_audio_edits() {
+        let mut app = App::default();
+        app.bank = profiles::factory();
+        app.window = Some(window::Id::unique());
+        app.tray_ready = true;
+        app.update(Msg::Select("Rock".into()));
+        assert_eq!(app.saved_s, app.s);
+        let saved = app.s;
+        app.update(Msg::Set(Settings { pre: 4, ..saved }));
+        let edited = app.s;
+        let _ = app.dispatch(Msg::Window(Win::Close));
+        assert_eq!(app.pending_close, Some(CloseIntent::Hide));
+        assert!(app.window.is_some());
+        let _ = app.dispatch(Msg::Set(saved));
+        assert_eq!(app.s, edited);
+        let _ = app.decide_close(CloseChoice::Cancel);
+        assert!(app.pending_close.is_none() && app.window.is_some());
+        assert_eq!(app.s, edited);
+        let _ = app.request_close(CloseIntent::Hide);
+        let _ = app.decide_close(CloseChoice::Discard);
+        assert_eq!(app.s, saved);
+        assert!(app.pending_close.is_none() && app.window.is_none());
+    }
+
+    #[test]
+    fn returning_to_saved_settings_needs_no_exit_prompt() {
+        let mut a = App::default();
+        let previous = a.s;
+        a.update(Msg::Set(Settings { pre: 6, ..previous }));
+        a.update(Msg::Set(previous));
+        let _ = a.request_close(CloseIntent::Quit);
+        assert!(a.pending_close.is_none());
+    }
+    #[test]
     fn idle_outputs_refresh_without_overriding_selection() {
         let mut app = App::default();
         app.update(Msg::Outputs(Ok(vec!["analog".into(), "usb".into()])));
@@ -1372,6 +1564,7 @@ mod tests {
         a.update(Msg::Name("Mi música".into()));
         a.update(Msg::Store);
         assert_eq!(profiles::read().unwrap()["Mi música"], edited);
+        assert_eq!(a.saved_s, edited);
         assert!(profiles::save("Music", edited).is_err());
         edited.fx[2] = 75;
         a.update(Msg::Set(edited));
@@ -1393,6 +1586,26 @@ mod tests {
             assert_eq!(a.s, edited);
             assert_eq!(a.s.gain.len(), n);
         }
+        // Saving via the dialog is atomic: an I/O failure neither closes
+        // the window nor marks the edited profile as saved.
+        a.window = Some(window::Id::unique());
+        a.tray_ready = true;
+        let updated = Settings { pre: 7, ..a.s };
+        a.update(Msg::Set(updated));
+        let _ = a.request_close(CloseIntent::Hide);
+        let temporary = path().with_extension("tmp");
+        std::fs::create_dir(&temporary).unwrap();
+        let _ = a.decide_close(CloseChoice::Save);
+        assert!(a.pending_close.is_some() && a.close_error.is_some() && a.window.is_some());
+        assert_ne!(a.saved_s, updated);
+        std::fs::remove_dir(&temporary).unwrap();
+        let _ = a.decide_close(CloseChoice::Save);
+        assert!(a.pending_close.is_none() && a.window.is_none());
+        assert_eq!(a.saved_s, updated);
+        assert_eq!(
+            serde_json::from_slice::<Settings>(&std::fs::read(path()).unwrap()).unwrap(),
+            updated
+        );
         assert!(serde_json::from_str::<timbryx_dsp::Gains>("[1,2]").is_err());
         a.update(Msg::Open);
         a.update(Msg::Style(3));
