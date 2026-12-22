@@ -158,3 +158,7 @@ Al modificar un perfil, la X de la ventana y Salir de la bandeja abren un diálo
 ### Inicio automático
 
 El arranque normal abre la ventana y explora los dispositivos de forma asíncrona; inicia el motor una sola vez al detectar una salida válida, con los ajustes guardados. Apagarlo manualmente cancela el inicio de esa sesión. El lanzador --settings conserva el comportamiento solo de apariencia, sin activar otro motor. En una sesión KWin y PipeWire privada, la aplicación creó el sink timbryx automáticamente sin que se pulsara el botón y conservó measurement como salida predeterminada. El lanzador de configuración no creó otro sink. Se añade tools/autostart-test.sh. 26 pruebas y Clippy aprobados; sin publicación.
+
+### Perfiles compartibles, limitador y selección activa de salidas
+
+Se integraron JSON versionado para importar/exportar perfiles, asociaciones opcionales de perfiles guardados por salida y selección de salidas con el motor encendido. El indicador del espectro responde a la intervención real del limitador. El importador valida tamaño/esquema/ganancias y renombra duplicados sin alterar el audio actual. Los perfiles por salida no reemplazan ajustes sin guardar. La prueba privada de PipeWire con dos salidas virtuales y un reproductor conectado confirmó los enlaces al seleccionar la segunda y volver a Auto, con el mismo nodo virtual e igual salida predeterminada del sistema. No es una prueba de ausencia acústica de cortes ni de hardware Bluetooth/USB físico. Pasaron 31 pruebas y Clippy. No se publicaron instaladores.

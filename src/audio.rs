@@ -1,7 +1,7 @@
 use std::{
     process::Command,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicBool, AtomicU32, Ordering::SeqCst},
     },
 };
@@ -13,6 +13,7 @@ struct Mailbox {
     open: AtomicBool,
     generation: AtomicU32,
     words: [AtomicU32; 42],
+    output: Mutex<Option<Option<String>>>,
 }
 pub struct Controls(Arc<Mailbox>);
 pub struct Pending(Arc<Mailbox>, u32);
@@ -22,12 +23,17 @@ pub fn controls(initial: Settings) -> (Controls, Pending) {
         open: AtomicBool::new(true),
         generation: AtomicU32::new(0),
         words: std::array::from_fn(|_| AtomicU32::new(0)),
+        output: Mutex::new(None),
     });
     let tx = Controls(mailbox.clone());
     tx.set(initial);
     (tx, Pending(mailbox, 0))
 }
 impl Controls {
+    pub fn set_output(&self, next: Option<String>) {
+        *self.0.output.lock().unwrap_or_else(|e| e.into_inner()) = Some(next);
+    }
+
     pub fn set(&self, next: Settings) {
         let mut words = [0; 42];
         words[0] = next.gain.len() as u32;
@@ -109,7 +115,7 @@ pub fn devices() -> Result<Vec<String>, String> {
         if item["type"] == "PipeWire:Interface:Node"
             && props["media.class"] == "Audio/Sink"
             && let Some(name) = props["node.name"].as_str()
-            && name != "timbryx"
+            && output_is_eligible(name)
         {
             list.push(name.to_owned())
         }
@@ -124,15 +130,32 @@ pub fn devices() -> Result<Vec<String>, String> {
     list.sort_by_key(|s| Some(s.as_str()) != default);
     Ok(list)
 }
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputDevice {
+    pub name: String,
+    label: String,
+}
+
+impl std::fmt::Display for OutputDevice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+fn output_is_eligible(name: &str) -> bool {
+    !name.is_empty() && !matches!(name, "timbryx" | "timbryx.output" | "auto_null")
+}
+
 #[derive(Default)]
 struct Routes {
     preferred: String,
-    available: Vec<(u32, String, bool)>,
+    available: Vec<(u32, OutputDevice, bool)>,
+    manual: Option<String>,
 }
 impl Routes {
     fn add(&mut self, id: u32, name: &str, description: &str, form: &str, initial: bool) {
         self.remove(id);
-        if name == "timbryx" || name.is_empty() {
+        if !output_is_eligible(name) {
             return;
         }
         let label = format!("{name} {description} {form}").to_lowercase();
@@ -146,17 +169,44 @@ impl Routes {
         ]
         .iter()
         .any(|v| label.contains(v));
-        self.available.push((id, name.into(), !initial && headset));
+        self.available.push((
+            id,
+            OutputDevice {
+                name: name.into(),
+                label: if description.is_empty() {
+                    name
+                } else {
+                    description
+                }
+                .into(),
+            },
+            !initial && headset,
+        ));
     }
     fn remove(&mut self, id: u32) {
         self.available.retain(|(key, _, _)| *key != id)
     }
+    fn devices(&self) -> Vec<OutputDevice> {
+        let mut devices: Vec<_> = self.available.iter().map(|(_, d, _)| d.clone()).collect();
+        devices.sort_by(|a, b| a.label.cmp(&b.label).then(a.name.cmp(&b.name)));
+        devices.dedup_by(|a, b| a.name == b.name);
+        devices
+    }
+
     fn selected(&self) -> Option<&str> {
+        if let Some(manual) = &self.manual
+            && self
+                .available
+                .iter()
+                .any(|(_, device, _)| &device.name == manual)
+        {
+            return Some(manual);
+        }
         self.available
             .iter()
             .rev()
-            .find(|(_, n, auto)| *auto || n == &self.preferred)
-            .map(|(_, n, _)| n.as_str())
+            .find(|(_, device, auto)| *auto || device.name == self.preferred)
+            .map(|(_, device, _)| device.name.as_str())
     }
 }
 #[cfg(target_os = "linux")]
@@ -170,6 +220,7 @@ pub fn run(
     struct State {
         routes: Routes,
         current: Option<CString>,
+        available: Vec<OutputDevice>,
         notify: Option<std::sync::mpsc::Sender<crate::routing::Event>>,
         router: Option<mpsc::Sender<Option<String>>>,
         open: Arc<Mailbox>,
@@ -234,6 +285,13 @@ pub fn run(
     }
     extern "C" fn target(ptr: *mut c_void) -> *const c_char {
         let state = unsafe { &mut *ptr.cast::<State>() };
+        let available = state.routes.devices();
+        if available != state.available {
+            state.available = available;
+            if let Some(tx) = &state.notify {
+                let _ = tx.send(crate::routing::Event::Devices(state.available.clone()));
+            }
+        }
         let next = state.routes.selected();
         if state.current.as_ref().and_then(|v| v.to_str().ok()) != next {
             state.current = next.and_then(|v| CString::new(v).ok());
@@ -252,7 +310,20 @@ pub fn run(
     // The loop owns the State exclusively and dispatches synchronously until teardown.
     extern "C" fn poll(ptr: *mut c_void) -> i32 {
         let state = unsafe { &mut *ptr.cast::<State>() };
-        i32::from(state.open.open.load(SeqCst))
+        if !state.open.open.load(SeqCst) {
+            return 0;
+        }
+        if let Some(next) = state
+            .open
+            .output
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            state.routes.manual = next;
+            return 3; // RUN | ROUTE_CHANGED (consumed by the PipeWire control loop).
+        }
+        1
     }
     extern "C" fn process(ptr: *mut c_void, data: *mut f32, n: u32) {
         let state = unsafe { &mut *ptr.cast::<Dsp>() };
@@ -261,7 +332,9 @@ pub fn run(
         }
         // pw.c supplies n writable interleaved F32 stereo frames, offset zero.
         let frames = unsafe { std::slice::from_raw_parts_mut(data.cast::<[f32; 2]>(), n as usize) };
-        state.engine.process(frames);
+        if state.engine.process(frames) {
+            state.meter.report_limit();
+        }
         state.meter.record(frames);
     }
     use std::sync::mpsc;
@@ -284,6 +357,7 @@ pub fn run(
             ..Default::default()
         },
         current: None,
+        available: Vec::new(),
         router: notify
             .as_ref()
             .filter(|(_, on)| *on)
@@ -326,8 +400,10 @@ pub fn run(
             return Err(err.to_string());
         }
         state.routes.available.clear();
+        state.available.clear();
         state.current = None;
         if let Some(tx) = &state.notify {
+            let _ = tx.send(crate::routing::Event::Devices(Vec::new()));
             let _ = tx.send(crate::routing::Event::Output(None));
         }
         if started.elapsed().as_secs() > 3 {
@@ -400,6 +476,36 @@ mod tests {
             }
         }
         writer.join().unwrap();
+    }
+
+    #[test]
+    fn manual_output_overrides_headphone_detection_and_can_return_to_auto() {
+        let mut routes = Routes {
+            preferred: "studio".into(),
+            ..Default::default()
+        };
+        routes.add(1, "studio", "Built-in audio", "", true);
+        routes.add(2, "usb", "USB audio", "", true);
+        routes.add(3, "bluetooth", "Bluetooth headset", "", false);
+        routes.add(4, "timbryx", "SoundAven", "", false);
+        routes.add(5, "auto_null", "Dummy Output", "", false);
+        assert_eq!(
+            routes
+                .devices()
+                .iter()
+                .map(|v| v.name.as_str())
+                .collect::<Vec<_>>(),
+            ["bluetooth", "studio", "usb"]
+        );
+        assert_eq!(routes.selected(), Some("bluetooth"));
+        routes.manual = Some("usb".into());
+        assert_eq!(routes.selected(), Some("usb"));
+        routes.remove(2);
+        assert_eq!(routes.selected(), Some("bluetooth"));
+        routes.add(6, "usb", "USB audio", "", false);
+        assert_eq!(routes.selected(), Some("usb"));
+        routes.manual = None;
+        assert_eq!(routes.selected(), Some("bluetooth"));
     }
 
     #[test]

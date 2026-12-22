@@ -162,7 +162,10 @@ int timbryx_run(void *user,void *audio_user,void (*process)(void*,float*,unsigne
     }
     char *current=NULL;
     int retry=0;
-    while (!b.error && poll_user(user)) {
+    while (!b.error) {
+        int control=poll_user(user);
+        if (!(control&1)) break;
+        if (control&2) b.changed=true;
         int r=pw_loop_iterate(loop,10);
         if (r<0 && r!=-EINTR) b.error=r;
         if (b.error || b.initial) continue;

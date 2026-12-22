@@ -200,7 +200,9 @@ impl Engine {
         self.level = 10f64.powf(s.pre as f64 / 20.);
         self.s = s;
     }
-    pub fn process(&mut self, frames: &mut [[f32; 2]]) {
+    /// Returns true if the final stereo peak limiter reduced any frame.
+    pub fn process(&mut self, frames: &mut [[f32; 2]]) -> bool {
+        let mut limited = false;
         for frame in frames {
             let dry = frame.map(|x| {
                 if x.is_finite() {
@@ -256,13 +258,25 @@ impl Engine {
                 y[i] = dry[i] + self.mix * (y[i] * gain - dry[i]);
             }
             let scale = 1. / y[0].abs().max(y[1].abs()).max(1.);
+            limited |= scale < 1.;
             *frame = y.map(|x| (x * scale) as f32)
         }
+        limited
     }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reports_gain_reduction_without_altering_stereo_balance() {
+        let mut engine = Engine::default();
+        assert!(!engine.process(&mut []));
+        assert!(!engine.process(&mut [[1., -0.5], [-0.7, 1.]]));
+        let mut frames = [[-2., 0.5], [0.2, -0.6]];
+        assert!(engine.process(&mut frames));
+        assert_eq!(frames, [[-1., 0.25], [0.2, -0.6]]);
+        assert!(!engine.process(&mut frames));
+    }
     #[test]
     fn unity() {
         let mut a = [[0.5, -0.2]; 4096];

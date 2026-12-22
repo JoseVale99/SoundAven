@@ -1,11 +1,12 @@
 use std::sync::atomic::{
-    AtomicU32, AtomicUsize,
+    AtomicBool, AtomicU32, AtomicUsize,
     Ordering::{Acquire, Relaxed, Release},
 };
 const N: usize = 2048;
 pub const BANDS: usize = 24;
 pub struct Meter {
     pub peak: AtomicU32,
+    limited: AtomicBool,
     cursor: AtomicUsize,
     samples: [[AtomicU32; 2]; N],
 }
@@ -13,12 +14,21 @@ impl Default for Meter {
     fn default() -> Self {
         Self {
             peak: AtomicU32::new(0),
+            limited: AtomicBool::new(false),
             cursor: AtomicUsize::new(0),
             samples: [const { [AtomicU32::new(0), AtomicU32::new(0)] }; N],
         }
     }
 }
 impl Meter {
+    pub fn report_limit(&self) {
+        self.limited.store(true, Relaxed);
+    }
+
+    pub fn take_limit(&self) -> bool {
+        self.limited.swap(false, Relaxed)
+    }
+
     pub fn record(&self, frames: &[[f32; 2]]) {
         let start = self.cursor.load(Relaxed);
         let mut peak = 0f32;
@@ -96,6 +106,16 @@ impl Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn limit_event_survives_clean_audio_blocks_until_sampled() {
+        let meter = Meter::default();
+        assert!(!meter.take_limit());
+        meter.report_limit();
+        meter.record(&[[0.1, 0.2]; 4]);
+        assert!(meter.take_limit());
+        assert!(!meter.take_limit());
+    }
+
     #[test]
     fn spectrum_and_rms() {
         let meter = Meter::default();

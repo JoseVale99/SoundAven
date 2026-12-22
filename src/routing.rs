@@ -5,6 +5,7 @@ use std::{collections::HashSet, process::Command, sync::mpsc, time::Duration};
 
 pub enum Event {
     Output(Option<String>),
+    Devices(Vec<crate::audio::OutputDevice>),
     Manual,
 }
 

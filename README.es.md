@@ -12,9 +12,13 @@ Ecualizador estéreo para Linux con procesamiento nativo en PipeWire, motor Rust
 
 Necesitas Rust estable, Cargo, PipeWire, WirePlumber y pw-dump. Compila con pkg-config, compilador C y pipewire-devel en Fedora o libpipewire-0.3-dev en Debian y Ubuntu.
 
-Ejecuta `cargo run --release --locked`. Baja el volumen. SoundAven enciende el motor automáticamente al abrirse si hay una salida física. Puedes detenerlo con el botón de encendido y elegir otra salida. SoundAven conecta los reproductores compatibles de esa salida al encender y al iniciar la reproducción. Usa `pactl` (pulseaudio-utils) y pipewire-pulse. La salida predeterminada del sistema se conserva. Puedes desactivar la conexión automática en Configuración antes de encender el motor.
+Ejecuta `cargo run --release --locked`. Baja el volumen. SoundAven enciende el motor automáticamente al abrirse si hay una salida física. Puedes elegir otra salida con el motor activo o detenerlo con el botón de encendido. SoundAven conecta los reproductores compatibles de esa salida al encender y al iniciar la reproducción. Usa `pactl` (pulseaudio-utils) y pipewire-pulse. La salida predeterminada del sistema se conserva. Puedes desactivar la conexión automática en Configuración antes de encender el motor.
 
 Comprueba que aparezca **Procesando audio** y que el espectro se mueva. Si indica **Esperando audio**, selecciona SoundAven en la salida del reproductor. Mantén la reproducción del propio SoundAven en la salida física. Desmarca Bypass para escuchar los ajustes.
+
+## Perfiles portátiles y por dispositivo
+
+Importa y exporta perfiles JSON de SoundAven desde el selector de perfiles. Se validan los ajustes y se genera otro nombre si ya existe; el perfil importado no altera el audio hasta seleccionarlo. Selecciona un perfil guardado y pulsa **Usar perfil en esta salida** para recuperarlo automáticamente al conectar el dispositivo. Los cambios sin guardar tienen prioridad. Elige cualquier salida disponible con el motor activo o usa Auto para volver a la selección automática. Si el limitador reduce picos, aparece un aviso; baja la preamplificación si persiste.
 
 ## Conectar y desconectar audífonos
 

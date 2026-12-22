@@ -1,4 +1,5 @@
 mod brand;
+mod device_profiles;
 mod plot;
 mod profiles;
 mod tray;
@@ -46,6 +47,7 @@ struct App {
     bank: profiles::Bank,
     name: String,
     selected: Option<String>,
+    profile_dialog: bool,
     s: Settings,
     saved_s: Settings,
     pending_close: Option<CloseIntent>,
@@ -55,7 +57,11 @@ struct App {
     startup_pending: bool,
     scan_error: Option<String>,
     routed: Option<String>,
+    device_profiles: device_profiles::Bindings,
+    device_profile_error: bool,
     route_events: Option<mpsc::Receiver<routing::Event>>,
+    routed_devices: Vec<audio::OutputDevice>,
+    manual_output: Option<String>,
     device: Option<String>,
     worker: Option<Worker>,
     meter: Arc<spectrum::Meter>,
@@ -64,6 +70,7 @@ struct App {
     rms: f32,
     peak: f32,
     signal_seen: Option<Instant>,
+    limit_seen: Option<Instant>,
     status: String,
     remembered: [u8; 5],
     look: Look,
@@ -86,8 +93,15 @@ enum Msg {
     Menu(bool),
     Bands(usize),
     Store,
+    ImportProfile,
+    ExportProfile,
+    ProfileTransfer(Result<profiles::Transfer, String>),
     Set(Settings),
     Device(String),
+    RouteDevice(audio::OutputDevice),
+    RouteAutomatic,
+    BindDeviceProfile,
+    UnbindDeviceProfile,
     Refresh,
     Scan,
     Outputs(Result<Vec<String>, String>),
@@ -109,12 +123,15 @@ enum Msg {
 // Iced 0.14's software renderer damages centered pick-list text from
 // its baseline down. Draw the label top-aligned so both buffers repaint
 // the complete previous value, including when a preset becomes custom.
-fn selector<'a>(
-    options: &'a [String],
-    selected: Option<&'a String>,
+fn selector<'a, T>(
+    options: &'a [T],
+    selected: Option<&'a T>,
     placeholder: &'static str,
-    change: fn(String) -> Msg,
-) -> Element<'a, Msg> {
+    change: fn(T) -> Msg,
+) -> Element<'a, Msg>
+where
+    T: ToString + Clone + PartialEq + 'a,
+{
     stack![
         pick_list(options, selected, change)
             .on_open(Msg::Menu(true))
@@ -130,9 +147,13 @@ fn selector<'a>(
             .width(Fill)
             .padding(10),
         container(
-            text(selected.map(String::as_str).unwrap_or(placeholder))
-                .size(15)
-                .wrapping(iced::widget::text::Wrapping::None)
+            text(
+                selected
+                    .map(ToString::to_string)
+                    .unwrap_or_else(|| placeholder.into())
+            )
+            .size(15)
+            .wrapping(iced::widget::text::Wrapping::None)
         )
         .padding(iced::Padding::new(10.).right(34.))
         .width(Fill)
@@ -160,6 +181,10 @@ impl App {
         let mut a = Self::default();
         a.look = Look::load();
         a.bank = profiles::read().unwrap_or_else(|_| profiles::factory());
+        match device_profiles::read(&Self::device_profiles_path()) {
+            Ok(bindings) => a.device_profiles = bindings,
+            Err(_) => a.device_profile_error = true,
+        }
         // The appearance-only launcher must not start a second audio engine.
         let settings_only = std::env::args_os()
             .nth(1)
@@ -188,8 +213,11 @@ impl App {
                 .unwrap_or_default();
             self.route_events = None;
             self.routed = None;
+            self.routed_devices.clear();
+            self.manual_output = None;
             self.peak = 0.;
             self.signal_seen = None;
+            self.limit_seen = None;
             self.meter = Default::default();
             self.cursor = 0;
             self.bands.fill(0.);
@@ -212,6 +240,72 @@ impl App {
             && !self.menu_open
             && self.pending_close.is_none()
     }
+    fn device_profiles_path() -> std::path::PathBuf {
+        path().with_file_name("device-profiles-v1.json")
+    }
+
+    fn bindable_profile(&self) -> Option<&String> {
+        if self.s != self.saved_s {
+            return None;
+        }
+        self.selected
+            .as_ref()
+            .filter(|name| self.bank.get(*name) == Some(&self.s))
+    }
+
+    fn change_device_profile(&mut self, bind: bool) {
+        let Some(device) = self.routed.clone() else {
+            return;
+        };
+        // Re-read before writing so a damaged file, or a change by another
+        // app instance since launch, is not silently overwritten.
+        let p = Self::device_profiles_path();
+        let result = device_profiles::read(&p).and_then(|mut next| {
+            if bind {
+                let Some(profile) = self.bindable_profile() else {
+                    return Ok(None);
+                };
+                next.insert(device, profile.clone());
+            } else {
+                next.remove(&device);
+            }
+            device_profiles::write(&p, &next)?;
+            Ok(Some(next))
+        });
+        match result {
+            Ok(Some(next)) => {
+                self.device_profiles = next;
+                self.device_profile_error = false;
+            }
+            Ok(None) => {}
+            Err(_) => self.device_profile_error = true,
+        }
+    }
+
+    fn observe_routed_output(&mut self, next: Option<String>) {
+        if self.routed == next {
+            return;
+        }
+        self.routed = next;
+        let Some(preset) = self
+            .routed
+            .as_ref()
+            .and_then(|key| self.device_profiles.get(key))
+        else {
+            return;
+        };
+        if self.s != self.saved_s {
+            self.status = if self.look.es {
+                "Perfil automático omitido: hay cambios sin guardar"
+            } else {
+                "Automatic profile skipped: you have unsaved changes"
+            }
+            .into();
+        } else if self.bank.contains_key(preset) {
+            self.update(Msg::Select(preset.clone()));
+        }
+    }
+
     fn update(&mut self, m: Msg) {
         if matches!(
             m,
@@ -224,7 +318,10 @@ impl App {
         ) {
             self.theme.take();
         }
-        if matches!(m, Msg::Open | Msg::Select(_) | Msg::Device(_)) {
+        if matches!(
+            m,
+            Msg::Open | Msg::Select(_) | Msg::Device(_) | Msg::RouteDevice(_)
+        ) {
             self.menu_open = false;
         }
         match m {
@@ -250,6 +347,39 @@ impl App {
                         n.clone()
                     };
                     self.selected = Some(n);
+                }
+            }
+            Msg::BindDeviceProfile => self.change_device_profile(true),
+            Msg::UnbindDeviceProfile => self.change_device_profile(false),
+            Msg::ImportProfile | Msg::ExportProfile => {}
+            Msg::ProfileTransfer(result) => {
+                self.profile_dialog = false;
+                match result {
+                    Ok(profiles::Transfer::Imported(name, bank)) => {
+                        self.bank = bank;
+                        self.names.take();
+                        self.status = if self.look.es {
+                            format!("Perfil importado: {name}")
+                        } else {
+                            format!("Imported preset: {name}")
+                        };
+                    }
+                    Ok(profiles::Transfer::Exported) => {
+                        self.status = if self.look.es {
+                            "Perfil exportado"
+                        } else {
+                            "Preset exported"
+                        }
+                        .into()
+                    }
+                    Ok(profiles::Transfer::Cancelled) => {}
+                    Err(e) => {
+                        self.status = if self.look.es {
+                            format!("No se pudo transferir el perfil: {e}")
+                        } else {
+                            format!("Could not transfer preset: {e}")
+                        }
+                    }
                 }
             }
             Msg::Store => {
@@ -329,10 +459,12 @@ impl App {
                 }
             }
             Msg::Tick => {
+                let mut routed_output = None;
                 if let Some(events) = &self.route_events {
                     for event in events.try_iter() {
                         match event {
-                            routing::Event::Output(next) => self.routed = next,
+                            routing::Event::Output(next) => routed_output = Some(next),
+                            routing::Event::Devices(devices) => self.routed_devices = devices,
                             routing::Event::Manual => {
                                 self.status = if self.look.es {
                                     "Elige SoundAven como salida del reproductor"
@@ -345,6 +477,18 @@ impl App {
                     }
                 }
 
+                if let Some(next) = routed_output {
+                    self.observe_routed_output(next);
+                }
+                let now = Instant::now();
+                if self.meter.take_limit() {
+                    self.limit_seen = Some(now);
+                } else if self
+                    .limit_seen
+                    .is_some_and(|seen| !recent_signal(seen, now))
+                {
+                    self.limit_seen = None;
+                }
                 self.peak = f32::from_bits(self.meter.peak.swap(0, Ordering::Relaxed));
                 if self.peak > 0.00001 {
                     self.signal_seen = Some(Instant::now());
@@ -375,6 +519,18 @@ impl App {
                 }
             }
             Msg::Device(d) => self.device = Some(d),
+            Msg::RouteDevice(d) => {
+                if let Some((tx, _)) = &self.worker {
+                    tx.set_output(Some(d.name.clone()));
+                    self.manual_output = Some(d.name);
+                }
+            }
+            Msg::RouteAutomatic => {
+                if let Some((tx, _)) = &self.worker {
+                    tx.set_output(None);
+                    self.manual_output = None;
+                }
+            }
             Msg::Refresh => self.update(Msg::Outputs(audio::devices())),
             Msg::Scan => {}
             Msg::Outputs(result) => {
@@ -586,6 +742,15 @@ impl App {
     }
     fn dispatch(&mut self, m: Msg) -> Task<Msg> {
         use tray::Event;
+        if self.profile_dialog && matches!(m, Msg::Window(Win::Close) | Msg::Tray(Event::Quit)) {
+            self.status = if self.look.es {
+                "Cierra el selector de archivos primero"
+            } else {
+                "Close the file picker first"
+            }
+            .into();
+            return Task::none();
+        }
         if let Msg::CloseChoice(choice) = m {
             return self.decide_close(choice);
         }
@@ -596,6 +761,7 @@ impl App {
                     | Msg::Resized(_)
                     | Msg::Focused(_)
                     | Msg::Outputs(_)
+                    | Msg::ProfileTransfer(_)
                     | Msg::Tray(Event::Ready | Event::Lost | Event::Show)
             )
         {
@@ -603,6 +769,51 @@ impl App {
         }
         let before = self.tray_state();
         match m {
+            Msg::ImportProfile | Msg::ExportProfile if !self.profile_dialog => {
+                self.profile_dialog = true;
+                let importing = matches!(m, Msg::ImportProfile);
+                let spanish = self.look.es;
+                let settings = self.s;
+                let name = if !self.name.trim().is_empty() {
+                    self.name.trim().to_owned()
+                } else if let Some(selected) = &self.selected {
+                    selected.clone()
+                } else {
+                    "SoundAven".into()
+                };
+                return Task::perform(
+                    async move {
+                        let title = match (importing, spanish) {
+                            (true, true) => "Importar perfil de SoundAven",
+                            (true, false) => "Import SoundAven preset",
+                            (false, true) => "Exportar perfil de SoundAven",
+                            (false, false) => "Export SoundAven preset",
+                        };
+                        let dialog = rfd::AsyncFileDialog::new()
+                            .set_title(title)
+                            .add_filter("SoundAven JSON", &["json"]);
+                        let result = if importing {
+                            if let Some(file) = dialog.pick_file().await {
+                                profiles::import_file(file.path())
+                            } else {
+                                Ok(profiles::Transfer::Cancelled)
+                            }
+                        } else if let Some(file) = dialog
+                            .set_file_name("soundaven-profile.json")
+                            .save_file()
+                            .await
+                        {
+                            profiles::export_file(file.path(), name, settings)
+                        } else {
+                            Ok(profiles::Transfer::Cancelled)
+                        };
+                        result.map_err(|e| e.to_string())
+                    },
+                    Msg::ProfileTransfer,
+                );
+            }
+            Msg::ImportProfile | Msg::ExportProfile => return Task::none(),
+
             Msg::Scan | Msg::Refresh if !self.scanning => {
                 self.scanning = true;
                 return Task::perform(async { audio::devices() }, Msg::Outputs);
@@ -1068,13 +1279,60 @@ impl App {
         let compact = self.height > 0. && self.height < 655.;
         let active = self.worker.is_some();
         let device: Element<'_, Msg> = if active {
-            column![
-                text(
-                    self.routed
-                        .as_deref()
-                        .unwrap_or(t("Waiting for output…", "Esperando la salida…"))
-                )
-                .size(15),
+            let mut association = Row::new().spacing(6).align_y(Center);
+            if let Some(output) = &self.routed {
+                let assigned = self.device_profiles.get(output);
+                let current_profile = self.bindable_profile();
+                if let Some(profile) = assigned {
+                    let label = if self.bank.contains_key(profile) {
+                        format!("{}: {profile}", t("Auto profile", "Perfil automático"))
+                    } else {
+                        t(
+                            "Auto profile unavailable",
+                            "Perfil automático no disponible",
+                        )
+                        .to_owned()
+                    };
+                    association = association.push(text(label).size(12)).push(
+                        button(text(t("Remove", "Quitar")).size(12))
+                            .style(soft)
+                            .on_press(Msg::UnbindDeviceProfile),
+                    );
+                }
+                if current_profile.is_some() && current_profile != assigned {
+                    association = association.push(
+                        button(
+                            text(t(
+                                "Use profile for this output",
+                                "Usar perfil en esta salida",
+                            ))
+                            .size(12),
+                        )
+                        .style(soft)
+                        .on_press(Msg::BindDeviceProfile),
+                    );
+                }
+            }
+            let selected = self
+                .routed_devices
+                .iter()
+                .find(|d| Some(&d.name) == self.routed.as_ref());
+            let mut details = column![
+                row![
+                    selector(
+                        &self.routed_devices,
+                        selected,
+                        t("Waiting for output…", "Esperando la salida…"),
+                        Msg::RouteDevice
+                    ),
+                    button(text(t("Auto", "Auto")).size(12))
+                        .style(soft)
+                        .on_press_maybe(
+                            self.manual_output.is_some().then_some(Msg::RouteAutomatic)
+                        )
+                ]
+                .spacing(6)
+                .align_y(Center),
                 text(if s.bypass {
                     t("Bypass · original audio", "Bypass · audio original")
                 } else if self.signal_seen.is_some() {
@@ -1085,8 +1343,18 @@ impl App {
                 .color(self.palette().primary)
                 .size(12)
             ]
-            .spacing(3)
-            .into()
+            .spacing(3);
+            details = details.push(association);
+            if self.device_profile_error {
+                details = details.push(
+                    text(t(
+                        "Could not read or save output profiles",
+                        "No se pudieron leer o guardar los perfiles por salida",
+                    ))
+                    .size(12),
+                );
+            }
+            details.into()
         } else {
             row![
                 selector(
@@ -1224,6 +1492,14 @@ impl App {
                     Msg::Select
                 ))
                 .width(iced::Length::FillPortion(2)),
+                button(t("Import", "Importar"))
+                    .style(soft)
+                    .padding([8, 10])
+                    .on_press_maybe((!self.profile_dialog).then_some(Msg::ImportProfile)),
+                button(t("Export", "Exportar"))
+                    .style(soft)
+                    .padding([8, 10])
+                    .on_press_maybe((!self.profile_dialog).then_some(Msg::ExportProfile)),
                 container(device).width(iced::Length::FillPortion(3)),
             ]
             .align_y(Center)
@@ -1232,6 +1508,19 @@ impl App {
                 column![
                     row![
                         text(t("SPECTRUM", "ESPECTRO")).size(12).width(Fill),
+                        (active && self.limit_seen.is_some()).then(|| {
+                            tooltip(
+                                text(t("Limiter active", "Limitador activo")).size(12)
+                                    .style(|theme: &Theme| iced::widget::text::Style {
+                                        color: Some(theme.extended_palette().danger.strong.color),
+                                    }),
+                                text(t(
+                                    "Output peaks exceeded 0 dBFS and were reduced. Lower preamp for more headroom.",
+                                    "El limitador redujo picos por encima de 0 dBFS. Baja la preamplificación para dejar margen.",
+                                )).size(12),
+                                tooltip::Position::Bottom,
+                            ).style(container::rounded_box)
+                        }),
                         text(if active && self.peak > 0.00001 {
                             format!(
                                 "RMS   {:.1}    /    Peak   {:.1} dBFS",
@@ -1244,7 +1533,7 @@ impl App {
                             t("Engine off", "Motor apagado").into()
                         })
                         .size(13)
-                    ],
+                    ].spacing(10).align_y(Center),
                     bars
                 ]
                 .spacing(4)
@@ -1434,16 +1723,18 @@ fn main() -> iced::Result {
         .subscription(|app: &App| {
             // Let static menus and theme previews sleep. The audio engine
             // consumes settings independently of the window and meter.
-            let meter = if app.minimized || app.draft.is_some() || app.menu_open {
-                iced::Subscription::none()
-            } else if app.worker.is_some() {
+            let meter = if app.worker.is_some() {
                 iced::time::every(Duration::from_millis(if app.showing_meter() {
                     if app.signal_seen.is_some() { 33 } else { 60 }
                 } else {
                     500
                 }))
                 .map(|_| Msg::Tick)
-            } else if app.window.is_some() && app.draft.is_none() {
+            } else if app.window.is_some()
+                && !app.minimized
+                && app.draft.is_none()
+                && !app.menu_open
+            {
                 iced::time::every(Duration::from_secs(3)).map(|_| Msg::Scan)
             } else {
                 iced::Subscription::none()
@@ -1551,6 +1842,45 @@ mod tests {
         let _ = a.request_close(CloseIntent::Quit);
         assert!(a.pending_close.is_none());
     }
+    #[test]
+    fn device_profiles_follow_route_events_without_discarding_edits() {
+        let (tx, rx) = mpsc::channel();
+        let mut a = App::default();
+        a.bank = profiles::factory();
+        a.device_profiles = device_profiles::Bindings::from([
+            ("headphones".into(), "Music".into()),
+            ("speakers".into(), "Flat".into()),
+            ("missing".into(), "Deleted profile".into()),
+        ]);
+        a.route_events = Some(rx);
+        tx.send(routing::Event::Output(Some("headphones".into())))
+            .unwrap();
+        a.update(Msg::Tick);
+        assert_eq!(a.selected.as_deref(), Some("Music"));
+        assert_eq!(a.s, a.saved_s);
+        a.update(Msg::Set(Settings { pre: -10, ..a.s }));
+        tx.send(routing::Event::Output(Some("speakers".into())))
+            .unwrap();
+        a.update(Msg::Tick);
+        assert_eq!(a.routed.as_deref(), Some("speakers"));
+        assert_eq!(a.s.pre, -10);
+        assert_ne!(a.s, a.saved_s);
+        assert!(a.status.contains("unsaved"));
+        a.update(Msg::Select("Rock".into()));
+        tx.send(routing::Event::Output(Some("speakers".into())))
+            .unwrap();
+        a.update(Msg::Tick);
+        assert_eq!(a.selected.as_deref(), Some("Rock"));
+        tx.send(routing::Event::Output(Some("missing".into())))
+            .unwrap();
+        a.update(Msg::Tick);
+        assert_eq!(a.selected.as_deref(), Some("Rock"));
+        tx.send(routing::Event::Output(Some("speakers".into())))
+            .unwrap();
+        a.update(Msg::Tick);
+        assert_eq!(a.selected.as_deref(), Some("Flat"));
+    }
+
     #[test]
     fn startup_waits_for_a_real_output_and_only_consumes_once() {
         let mut app = App::default();
@@ -1662,6 +1992,25 @@ mod tests {
             serde_json::from_slice::<Settings>(&std::fs::read(path()).unwrap()).unwrap(),
             updated
         );
+        let shared = path().with_file_name("shared-profile.json");
+        assert!(matches!(
+            profiles::export_file(&shared, "Rock".into(), edited).unwrap(),
+            profiles::Transfer::Exported
+        ));
+        let profiles::Transfer::Imported(name, bank) = profiles::import_file(&shared).unwrap()
+        else {
+            panic!("import failed");
+        };
+        assert_eq!(name, "Rock (2)");
+        assert_eq!(bank[&name], edited);
+        let profiles::Transfer::Imported(name, _) = profiles::import_file(&shared).unwrap() else {
+            panic!("second import failed");
+        };
+        assert_eq!(name, "Rock (3)");
+        std::fs::write(&shared, b"{\"format\":\"other\"}").unwrap();
+        assert!(profiles::import_file(&shared).is_err());
+        std::fs::write(&shared, vec![b' '; 65537]).unwrap();
+        assert!(profiles::import_file(&shared).is_err());
         assert!(serde_json::from_str::<timbryx_dsp::Gains>("[1,2]").is_err());
         a.update(Msg::Open);
         a.update(Msg::Style(3));

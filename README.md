@@ -21,9 +21,13 @@ Use a current stable Rust toolchain, Cargo, a C compiler, pkg-config and PipeWir
 cargo run --release --locked
 ```
 
-1. Turn the volume down. SoundAven activates automatically on normal launch when a physical output is available. Use the round power button to stop it or select another output after stopping.
+1. Turn the volume down. SoundAven activates automatically on normal launch when a physical output is available. Use the output selector to switch devices while running, or the round power button to stop processing.
 2. The mixer uses `pactl` (pulseaudio-utils) and pipewire-pulse to connect compatible players on that output at startup and when playback starts. Your system default stays unchanged. Disable automatic connection in Settings before starting the engine to route manually.
 3. Watch for **Processing audio** and a moving spectrum. If silent, select SoundAven in the player's output settings. Keep SoundAven's own playback on the physical output. Disable Bypass to hear changes.
+
+## Portable and automatic presets
+
+Use Import or Export next to the preset picker to share a versioned SoundAven JSON file. Imports validate every setting and use a new name if a preset already exists; they never apply automatically to your live mix. Choose a saved preset and use **Use profile for this output** to recall it when that device is routed again. Unsaved edits take precedence. The output dropdown can pin an available device while the engine runs, or choose Auto to follow the default routing policy. The spectrum indicates actual peak limiter intervention; reduce preamp if it appears repeatedly.
 
 ## Headphone switching
 
