@@ -38,6 +38,8 @@ const FRAME_BYTES: usize = 8;
 #[cfg(test)]
 static RENDER_PEAK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 #[cfg(test)]
+static DSP_PEAK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(test)]
 static RENDER_TOTAL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 #[cfg(test)]
 static RENDER_MISSING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -222,6 +224,7 @@ struct Playback {
     render: AudioRenderClient,
     event: wasapi::Handle,
     bytes: Vec<u8>,
+    meter_frames: Vec<[f32; 2]>,
 }
 impl Playback {
     fn open(en: &DeviceEnumerator, id: &str) -> Result<Self, String> {
@@ -229,6 +232,7 @@ impl Playback {
         let event = audio.set_get_eventhandle().map_err(err)?;
         let render = audio.get_audiorenderclient().map_err(err)?;
         let bytes = vec![0; audio.get_buffer_size().map_err(err)? as usize * FRAME_BYTES];
+        let meter_frames = vec![[0.; 2]; bytes.len() / FRAME_BYTES];
         render.write_to_device(&bytes, None).map_err(err)?;
         audio.start_stream().map_err(err)?;
         Ok(Self {
@@ -236,6 +240,7 @@ impl Playback {
             render,
             event,
             bytes,
+            meter_frames,
         })
     }
 }
@@ -372,7 +377,13 @@ pub fn run(
                 if engine.process(&mut frames[..n]) {
                     meter.report_limit();
                 }
-                meter.record(&frames[..n]);
+                #[cfg(test)]
+                for frame in &frames[..n] {
+                    DSP_PEAK.fetch_max(
+                        frame[0].abs().max(frame[1].abs()).to_bits(),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                }
                 queue.extend(
                     frames[..n]
                         .iter()
@@ -393,7 +404,12 @@ pub fn run(
                 }
                 let mut missing = 0usize;
                 let target_gain = volume.gain();
-                for bytes in playback.bytes[..space * 8].as_chunks_mut::<8>().0 {
+                for (bytes, sampled) in playback.bytes[..space * 8]
+                    .as_chunks_mut::<8>()
+                    .0
+                    .iter_mut()
+                    .zip(&mut playback.meter_frames[..space])
+                {
                     let frame = if prefilling {
                         None
                     } else {
@@ -407,6 +423,7 @@ pub fn run(
                         }
                     };
                     let frame = master.apply(frame, target_gain);
+                    *sampled = frame;
                     #[cfg(test)]
                     RENDER_PEAK.fetch_max(
                         frame[0].abs().max(frame[1].abs()).to_bits(),
@@ -429,6 +446,9 @@ pub fn run(
                     .render
                     .write_to_device(&playback.bytes[..space * 8], None)
                     .map_err(err)?;
+                // Display the actual rendered signal after the master gain and
+                // mute, not a pre-volume DSP snapshot.
+                meter.record(&playback.meter_frames[..space]);
             }
             // Timeout also permits stop and reconnection when playback is idle.
             // Capture and playback wake independently. Waiting only for the
@@ -521,6 +541,7 @@ fn windows_hardware_preview() {
         let mut peaks = [0f32; 4];
         let mut output_peaks = [0f32; 4];
         RENDER_PEAK.store(0, Relaxed);
+        DSP_PEAK.store(0, Relaxed);
         RENDER_TOTAL.store(0, Relaxed);
         RENDER_MISSING.store(0, Relaxed);
         CAPTURE_DISCONTINUITIES.store(0, Relaxed);
@@ -559,8 +580,13 @@ fn windows_hardware_preview() {
                     .write_to_device(&tone.bytes[..space * 8], None)
                     .unwrap();
             }
-            let peak = f32::from_bits(meter.peak.swap(0, Relaxed));
+            let peak = f32::from_bits(DSP_PEAK.swap(0, Relaxed));
             let rendered = f32::from_bits(RENDER_PEAK.swap(0, Relaxed));
+            let displayed = f32::from_bits(meter.peak.swap(0, Relaxed));
+            assert!(
+                (rendered - displayed).abs() < 0.002,
+                "Peak meter tracks rendered output"
+            );
             if elapsed > 400 + 900 * stage as u128 && elapsed < 900 + 900 * stage as u128 {
                 peaks[stage] = peaks[stage].max(peak);
                 output_peaks[stage] = output_peaks[stage].max(rendered);

@@ -132,3 +132,83 @@ mod tests {
         assert!((opposite[14] - 0.5).abs() < 0.001 && (rms - 0.35355).abs() < 0.001);
     }
 }
+
+/// UI-only level ballistics. A missing audio packet is not a zero-valued
+/// packet; avoid flashing the label while the stream is between callbacks.
+#[derive(Default)]
+pub struct DisplayLevels {
+    pub peak: f32,
+    pub rms: f32,
+    pub signal_seen: Option<std::time::Instant>,
+    pending_peak: f32,
+    pending_rms: Option<f32>,
+    last_update: Option<std::time::Instant>,
+}
+impl DisplayLevels {
+    const FLOOR: f32 = 0.0001; // -80 dBFS, below typical audible signal
+    const HOLD: std::time::Duration = std::time::Duration::from_millis(750);
+    const UPDATE: std::time::Duration = std::time::Duration::from_millis(125);
+    pub fn observe(&mut self, now: std::time::Instant, peak: f32, rms: Option<f32>) {
+        let peak = if peak.is_finite() { peak.abs() } else { 0. };
+        let rms = rms.filter(|r| r.is_finite()).map(f32::abs);
+        if peak >= Self::FLOOR || rms.is_some_and(|r| r >= Self::FLOOR) {
+            self.signal_seen = Some(now);
+        } else if self
+            .signal_seen
+            .is_some_and(|seen| now.saturating_duration_since(seen) >= Self::HOLD)
+        {
+            *self = Self::default();
+        }
+        if self.signal_seen.is_none() {
+            self.peak = 0.;
+            self.rms = 0.;
+            return;
+        }
+        self.pending_peak = self.pending_peak.max(peak);
+        if let Some(rms) = rms {
+            self.pending_rms = Some(rms);
+        }
+        if self
+            .last_update
+            .is_none_or(|last| now.saturating_duration_since(last) >= Self::UPDATE)
+        {
+            // Peak follows attacks quickly, with a slower visual release.
+            self.peak = self.pending_peak.max(self.peak * 0.72);
+            self.pending_peak = 0.;
+            if let Some(rms) = self.pending_rms.take() {
+                self.rms = if self.last_update.is_none() {
+                    rms
+                } else {
+                    self.rms + (rms - self.rms) * 0.45
+                };
+            }
+            self.last_update = Some(now);
+        }
+    }
+    pub fn db(value: f32) -> f32 {
+        20. * value.max(Self::FLOOR).log10()
+    }
+}
+#[test]
+fn levels_ignore_missing_packets_hold_silence_and_reject_noise() {
+    use std::time::{Duration, Instant};
+    let now = Instant::now();
+    let mut l = DisplayLevels::default();
+    l.observe(now, 0.00001, Some(0.000005));
+    assert!(l.signal_seen.is_none());
+    l.observe(now, 0.5, Some(0.25));
+    assert_eq!(l.rms, 0.25);
+    assert_eq!(l.peak, 0.5);
+    l.observe(now + Duration::from_millis(33), 0., None);
+    assert_eq!(l.rms, 0.25);
+    assert_eq!(l.peak, 0.5);
+    l.observe(now + Duration::from_millis(125), 0., None);
+    assert!(l.signal_seen.is_some());
+    assert!(l.peak > 0.);
+    assert_eq!(l.rms, 0.25);
+    l.observe(now + Duration::from_millis(751), 0., Some(0.));
+    assert!(l.signal_seen.is_none());
+    assert_eq!((l.peak, l.rms), (0., 0.));
+    l.observe(now + Duration::from_millis(900), 0.00001, Some(0.000001));
+    assert!(l.signal_seen.is_none());
+}

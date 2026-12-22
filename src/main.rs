@@ -78,9 +78,7 @@ struct App {
     meter: Arc<spectrum::Meter>,
     cursor: usize,
     bands: [f32; spectrum::BANDS],
-    rms: f32,
-    peak: f32,
-    signal_seen: Option<Instant>,
+    levels: spectrum::DisplayLevels,
     limit_seen: Option<Instant>,
     status: String,
     remembered: [u8; 5],
@@ -315,13 +313,11 @@ impl App {
                 self.device = Some(output);
             }
             self.routed_devices.clear();
-            self.peak = 0.;
-            self.signal_seen = None;
+            self.levels = Default::default();
             self.limit_seen = None;
             self.meter = Default::default();
             self.cursor = 0;
             self.bands.fill(0.);
-            self.rms = 0.;
         }
     }
     fn theme(&self) -> &Theme {
@@ -648,21 +644,15 @@ impl App {
                 {
                     self.limit_seen = None;
                 }
-                self.peak = f32::from_bits(self.meter.peak.swap(0, Ordering::Relaxed));
-                if self.peak > 0.00001 {
-                    self.signal_seen = Some(Instant::now());
-                } else if self
-                    .signal_seen
-                    .is_some_and(|seen| !recent_signal(seen, Instant::now()))
-                {
-                    self.signal_seen = None;
-                }
+                let raw_peak = f32::from_bits(self.meter.peak.swap(0, Ordering::Relaxed));
                 if self.showing_meter() {
+                    let before = self.cursor;
                     let (bands, rms) = self.meter.read(&mut self.cursor);
-                    self.rms = rms;
+                    self.levels
+                        .observe(now, raw_peak, (before != self.cursor).then_some(rms));
                     for (v, next) in self.bands.iter_mut().zip(bands) {
                         *v = next.max(
-                            *v * if self.signal_seen.is_some() {
+                            *v * if self.levels.signal_seen.is_some() {
                                 0.79
                             } else {
                                 0.65
@@ -672,6 +662,8 @@ impl App {
                             *v = 0.;
                         }
                     }
+                } else {
+                    self.levels.observe(now, raw_peak, None);
                 }
                 if self.worker.as_ref().is_some_and(|w| w.1.is_finished()) {
                     self.stop()
@@ -1644,7 +1636,7 @@ impl App {
                     )
                 } else if s.bypass {
                     t("Bypass · original audio", "Bypass · audio original")
-                } else if self.signal_seen.is_some() {
+                } else if self.levels.signal_seen.is_some() {
                     t("Processing audio", "Procesando audio")
                 } else {
                     t("Waiting for audio", "Esperando audio")
@@ -1841,7 +1833,7 @@ impl App {
                 column![
                     row![
                         text(t("SPECTRUM", "ESPECTRO")).size(12).width(Fill),
-                        (self.effects_active() && self.limit_seen.is_some()).then(|| {
+                        (self.effects_active() && self.limit_seen.is_some() && self.levels.signal_seen.is_some()).then(|| {
                             tooltip(
                                 text(t("Limiter active", "Limitador activo")).size(12)
                                     .style(|theme: &Theme| iced::widget::text::Style {
@@ -1854,11 +1846,11 @@ impl App {
                                 tooltip::Position::Bottom,
                             ).style(container::rounded_box)
                         }),
-                        text(if active && self.peak > 0.00001 {
+                        text(if active && self.levels.signal_seen.is_some() {
                             format!(
                                 "RMS   {:.1}    /    Peak   {:.1} dBFS",
-                                20. * self.rms.max(0.000001).log10(),
-                                20. * self.peak.log10()
+                                spectrum::DisplayLevels::db(self.levels.rms),
+                                spectrum::DisplayLevels::db(self.levels.peak)
                             )
                         } else if active {
                             t("Waiting for signal", "Esperando señal").into()
@@ -2100,7 +2092,11 @@ fn main() -> iced::Result {
             // consumes settings independently of the window and meter.
             let meter = if app.worker.is_some() {
                 iced::time::every(Duration::from_millis(if app.showing_meter() {
-                    if app.signal_seen.is_some() { 33 } else { 60 }
+                    if app.levels.signal_seen.is_some() {
+                        33
+                    } else {
+                        60
+                    }
                 } else {
                     500
                 }))
