@@ -69,3 +69,50 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+
+      - name: Create ephemeral lab-signed package (never production distribution)
+        working-directory: wdk-reference
+        shell: pwsh
+        run: |
+          $package = (Resolve-Path 'audio/simpleaudiosample/x64/Release/package').Path
+          $sys = Join-Path $package 'SoundAvenAudio.sys'
+          $cat = Join-Path $package 'soundavenaudio.cat'
+          $sdk = Get-ChildItem packages -Directory -Filter 'Microsoft.Windows.SDK.CPP.x64.*'
+          $sign = Get-ChildItem packages -Recurse -File -Filter signtool.exe |
+            Where-Object FullName -match '[\\/]x64[\\/]' | Select-Object -First 1
+          if (!$sign) {
+            $sign = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin' -Recurse -File -Filter signtool.exe |
+              Where-Object FullName -match '[\\/]x64[\\/]' | Sort-Object FullName -Descending | Select-Object -First 1
+          }
+          $inf2cat = Get-ChildItem packages -Recurse -File -Filter inf2cat.exe |
+            Where-Object FullName -match '[\\/]x86[\\/]' | Select-Object -First 1
+          if (!$sign -or !$inf2cat) { throw 'Missing official signing or catalog tool' }
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=SoundAven LAB ONLY - NOT FOR DISTRIBUTION' -CertStoreLocation Cert:\CurrentUser\My -HashAlgorithm SHA256 -KeyExportPolicy NonExportable -NotAfter (Get-Date).AddDays(14)
+          $cer = Join-Path $package 'SoundAven-Lab-Only.cer'
+          Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+          & $sign.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My $sys
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Catalog must reflect the final embedded-signed SYS.
+          Remove-Item -LiteralPath $cat
+          & $inf2cat.FullName /os:10_x64 "/driver:$package"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $sign.FullName sign /fd SHA256 /sha1 $cert.Thumbprint /s My $cat
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($file in @($sys,$cat)) {
+            $signature = Get-AuthenticodeSignature $file
+            if ($signature.SignerCertificate.Thumbprint -ne $cert.Thumbprint) { throw "Lab signature mismatch: $file" }
+          }
+          Write-Output 'Ephemeral test certificate and package created. No private key exported.'
+      - name: Retain test-signed VM package
+        uses: actions/upload-artifact@v4
+        with:
+          name: soundaven-driver-x64-VM-TEST-ONLY
+          path: |
+            wdk-reference/audio/simpleaudiosample/x64/Release/package/SoundAvenAudio.sys
+            wdk-reference/audio/simpleaudiosample/x64/Release/package/SimpleAudioSample.inf
+            wdk-reference/audio/simpleaudiosample/x64/Release/package/soundavenaudio.cat
+            wdk-reference/audio/simpleaudiosample/x64/Release/package/SoundAven-Lab-Only.cer
+            driver/windows/LICENSE-MS-PL
+          if-no-files-found: error
+          retention-days: 7
+
