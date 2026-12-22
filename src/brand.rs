@@ -12,8 +12,8 @@ const POINTS: [(f32, f32); 7] = [
     (72., 46.),
     (81., 46.),
 ];
-const BG: [u8; 3] = [20, 35, 41];
-const FG: [u8; 3] = [121, 229, 210];
+const BG: [u8; 3] = [28, 32, 42];
+const FG: [u8; 3] = [167, 184, 247];
 
 pub struct Mark;
 impl canvas::Program<Msg> for Mark {

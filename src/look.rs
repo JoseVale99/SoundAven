@@ -81,7 +81,7 @@ impl Look {
             return None;
         }
         Some(Theme::custom(
-            "SoundVell",
+            "SoundAven",
             iced::theme::Palette {
                 background,
                 text,

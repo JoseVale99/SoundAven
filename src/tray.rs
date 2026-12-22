@@ -41,7 +41,7 @@ impl Tray for Icon {
         "timbryx".into()
     }
     fn title(&self) -> String {
-        "SoundVell".into()
+        "SoundAven".into()
     }
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
         let mut data = crate::brand::rgba(32);
@@ -66,7 +66,7 @@ impl Tray for Icon {
     }
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         vec![
-            self.item("Show SoundVell", "Mostrar SoundVell", Event::Show),
+            self.item("Show SoundAven", "Mostrar SoundAven", Event::Show),
             if self.state.active {
                 self.item("Stop audio", "Detener audio", Event::Toggle)
             } else {

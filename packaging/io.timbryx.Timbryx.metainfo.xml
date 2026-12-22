@@ -3,8 +3,8 @@
   <id>io.timbryx.Timbryx</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>LicenseRef-Pending</project_license>
-  <name>SoundVell</name>
-  <developer id="io.timbryx"><name>SoundVell</name></developer>
+  <name>SoundAven</name>
+  <developer id="io.timbryx"><name>SoundAven</name></developer>
   <content_rating type="oars-1.1" />
   <summary>Shape stereo sound with a PipeWire equalizer</summary>
   <summary xml:lang="es">Ajusta el sonido estéreo con un ecualizador para PipeWire</summary>

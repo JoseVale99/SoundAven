@@ -313,9 +313,9 @@ impl App {
                             routing::Event::Output(next) => self.routed = next,
                             routing::Event::Manual => {
                                 self.status = if self.look.es {
-                                    "Elige SoundVell como salida del reproductor"
+                                    "Elige SoundAven como salida del reproductor"
                                 } else {
-                                    "Choose SoundVell as your player's output"
+                                    "Choose SoundAven as your player's output"
                                 }
                                 .into()
                             }
@@ -584,7 +584,7 @@ impl App {
                 container(
                     row![
                         canvas(brand::Mark).width(28).height(28),
-                        text("SoundVell").size(19).color(self.palette().text)
+                        text("SoundAven").size(19).color(self.palette().text)
                     ]
                     .spacing(10)
                 )
@@ -1185,7 +1185,7 @@ fn theme_preview<'a>(colors: &[&str; 3]) -> Element<'a, Msg> {
         column![
             row![
                 canvas(brand::Mark).width(18).height(18),
-                text("SoundVell").color(fg).size(12),
+                text("SoundAven").color(fg).size(12),
                 Space::new().width(Fill),
                 text("●").color(accent).size(11)
             ]
@@ -1243,7 +1243,7 @@ fn main() -> iced::Result {
         }
     }
     iced::daemon(App::boot, App::dispatch, App::view)
-        .title("SoundVell")
+        .title("SoundAven")
         .theme(|a: &App, _: window::Id| a.theme().clone())
         .subscription(|app: &App| {
             // Let static menus and theme previews sleep. The audio engine

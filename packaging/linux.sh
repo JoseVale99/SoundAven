@@ -32,7 +32,7 @@ cp assets/timbryx.svg "$doc/assets/"
 mkdir -p "$doc/packaging"
 cp packaging/README.md "$doc/packaging/"
 cp docs/{appearance,mixer,mode10,mode15}.png docs/status.md "$doc/docs"
-echo 'SoundVell local development build. Project license pending. Not for redistribution.' >"$doc/copyright"
+echo 'SoundAven local development build. Project license pending. Not for redistribution.' >"$doc/copyright"
 python3 packaging/notices.py >>"$doc/copyright"
 tar --owner=0 --group=0 -C "$root" -czf "$out/$name.tar.gz" usr
 mkdir -p "$work/rpm"
@@ -47,7 +47,7 @@ License: LicenseRef-Pending
 Recommends: pipewire-pulseaudio
 Requires: pulseaudio-utils, pipewire-utils, wireplumber, libxkbcommon, fontconfig, libwayland-client, libX11, libxcb, libxkbcommon-x11, libXcursor, libXi, libXrandr
 %description
-Local development build of the SoundVell desktop equalizer.
+Local development build of the SoundAven desktop equalizer.
 %install
 mkdir -p %{buildroot}
 cp -a "$root/usr" %{buildroot}/
@@ -69,7 +69,7 @@ Version: $version~dev8
 Section: sound
 Priority: optional
 Architecture: amd64
-Maintainer: SoundVell local build <local@localhost.invalid>
+Maintainer: SoundAven local build <local@localhost.invalid>
 Recommends: pipewire-pulse
 Depends: pulseaudio-utils, libc6 (>= $glibc), libgcc-s1, libpipewire-0.3-0 | libpipewire-0.3-0t64, pipewire-bin, wireplumber, libxkbcommon0, libfontconfig1, libwayland-client0, libx11-6, libxcb1, libxkbcommon-x11-0, libxcursor1, libxi6, libxrandr2
 Description: Stereo equalizer for PipeWire

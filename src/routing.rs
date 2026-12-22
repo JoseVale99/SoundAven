@@ -17,6 +17,7 @@ fn eligible(stream: &Value, source: u64) -> Option<u64> {
         || name.starts_with("timbryx")
         || app.eq_ignore_ascii_case("timbryx")
         || app.eq_ignore_ascii_case("soundvell")
+        || app.eq_ignore_ascii_case("soundaven")
         || !matches!(
             role,
             "" | "music" | "Music" | "movie" | "Movie" | "video" | "game" | "Game"

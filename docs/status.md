@@ -146,3 +146,7 @@ Se abrió Configuración, se seleccionó Aurora y se retiró el puntero con el a
 ### SoundVell · galería y nueva identidad
 
 José aprobó la galería con seis temas destacados y un editor separado. Se incorporaron 34 paletas con controles de contraste, vista previa y una ranura personal persistente. Las preferencias personalizadas anteriores se migran sin descartarlas. El nuevo nombre visible es SoundVell; el logotipo es una onda en forma de V. Los identificadores de configuración, servicio, ejecutable y nodos PipeWire se conservan por compatibilidad. 22 pruebas Rust y Clippy sin advertencias. Los paquetes publicados no se han modificado.
+
+### Identidad SoundAven
+
+José eligió SoundAven como marca visible y azul lavanda (#A7B8F7) sobre grafito (#1C202A) para el icono fijo. Se mantienen las 34 paletas, perfiles y los identificadores técnicos de Timbryx. No se modifica el DSP ni se publican paquetes.

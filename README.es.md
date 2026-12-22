@@ -1,8 +1,8 @@
-# SoundVell
+# SoundAven
 
-> SoundVell se llamaba Timbryx. Los identificadores de ejecutable, servicio y nodo de audio conservan `timbryx` para mantener los perfiles y rutas.
+> SoundAven se llamaba Timbryx. Los identificadores de ejecutable, servicio y nodo de audio conservan `timbryx` para mantener los perfiles y rutas.
 
-![Logo SoundVell](assets/timbryx.svg)
+![Logo SoundAven](assets/timbryx.svg)
 
 Ecualizador estéreo para Linux con procesamiento nativo en PipeWire, motor Rust e interfaz Iced. Elige entre 10, 15 y 31 bandas y guarda tus ajustes por perfil.
 
@@ -12,17 +12,17 @@ Ecualizador estéreo para Linux con procesamiento nativo en PipeWire, motor Rust
 
 Necesitas Rust estable, Cargo, PipeWire, WirePlumber y pw-dump. Compila con pkg-config, compilador C y pipewire-devel en Fedora o libpipewire-0.3-dev en Debian y Ubuntu.
 
-Ejecuta `cargo run --release --locked`. Baja el volumen, elige una salida física y enciende el motor con el botón junto a Configuración. SoundVell conecta los reproductores compatibles de esa salida al encender y al iniciar la reproducción. Usa `pactl` (pulseaudio-utils) y pipewire-pulse. La salida predeterminada del sistema se conserva. Puedes desactivar la conexión automática en Configuración antes de encender el motor.
+Ejecuta `cargo run --release --locked`. Baja el volumen, elige una salida física y enciende el motor con el botón junto a Configuración. SoundAven conecta los reproductores compatibles de esa salida al encender y al iniciar la reproducción. Usa `pactl` (pulseaudio-utils) y pipewire-pulse. La salida predeterminada del sistema se conserva. Puedes desactivar la conexión automática en Configuración antes de encender el motor.
 
-Comprueba que aparezca **Procesando audio** y que el espectro se mueva. Si indica **Esperando audio**, selecciona SoundVell en la salida del reproductor. Mantén la reproducción del propio SoundVell en la salida física. Desmarca Bypass para escuchar los ajustes.
+Comprueba que aparezca **Procesando audio** y que el espectro se mueva. Si indica **Esperando audio**, selecciona SoundAven en la salida del reproductor. Mantén la reproducción del propio SoundAven en la salida física. Desmarca Bypass para escuchar los ajustes.
 
 ## Conectar y desconectar audífonos
 
-Con el motor encendido, SoundVell escucha los eventos de PipeWire aunque cierres la ventana. Si conectas una salida que se identifica como audífonos, la usa temporalmente. **Al desconectarla el sonido puede volver a los altavoces** si eran la salida elegida al iniciar. Si esa salida tampoco está disponible, SoundVell conserva el dispositivo virtual y espera a que vuelva una salida válida.
+Con el motor encendido, SoundAven escucha los eventos de PipeWire aunque cierres la ventana. Si conectas una salida que se identifica como audífonos, la usa temporalmente. **Al desconectarla el sonido puede volver a los altavoces** si eran la salida elegida al iniciar. Si esa salida tampoco está disponible, SoundAven conserva el dispositivo virtual y espera a que vuelva una salida válida.
 
-Si quieres escuchar solo por audífonos, selecciónalos antes de iniciar el motor. Cuando se desconecten, SoundVell esperará a que reaparezca su nombre de nodo o se conecten otros audífonos reconocidos. Con el motor detenido, el selector de la ventana se actualiza cada tres segundos.
+Si quieres escuchar solo por audífonos, selecciónalos antes de iniciar el motor. Cuando se desconecten, SoundAven esperará a que reaparezca su nombre de nodo o se conecten otros audífonos reconocidos. Con el motor detenido, el selector de la ventana se actualiza cada tres segundos.
 
-La detección usa nombre, descripción y tipo publicados por PipeWire. Algunos dispositivos Bluetooth o USB solo anuncian un modelo y pueden requerir selección manual. Si el conector analógico comparte nodo con los altavoces, WirePlumber gestiona el cambio de puerto. Tras reiniciar PipeWire puede ser necesario volver a seleccionar SoundVell como salida del sistema.
+La detección usa nombre, descripción y tipo publicados por PipeWire. Algunos dispositivos Bluetooth o USB solo anuncian un modelo y pueden requerir selección manual. Si el conector analógico comparte nodo con los altavoces, WirePlumber gestiona el cambio de puerto. Tras reiniciar PipeWire puede ser necesario volver a seleccionar SoundAven como salida del sistema.
 
 ## Personalización
 
@@ -36,12 +36,12 @@ Con una bandeja compatible con StatusNotifierItem, pulsa **×** para ocultar la 
 
 | Acción en la bandeja | Resultado |
 | --- | --- |
-| Clic en el icono o **Mostrar SoundVell** | Vuelve al ecualizador |
+| Clic en el icono o **Mostrar SoundAven** | Vuelve al ecualizador |
 | **Iniciar audio** o **Detener audio** | Controla el motor integrado |
 | **Bypass** | Activa o desactiva el procesamiento sin quitar el dispositivo virtual |
-| **Salir** | Detiene el motor y termina SoundVell |
+| **Salir** | Detiene el motor y termina SoundAven |
 
-Si cambiaste manualmente la salida del sistema, vuelve a elegir la salida física antes de salir. Al pasar el puntero por **×** verás si la ventana se ocultará o si la aplicación se cerrará. Si el escritorio no ofrece bandeja, **×** termina SoundVell. Si el anfitrión de la bandeja desaparece con la ventana cerrada, SoundVell intenta volver a mostrarla.
+Si cambiaste manualmente la salida del sistema, vuelve a elegir la salida física antes de salir. Al pasar el puntero por **×** verás si la ventana se ocultará o si la aplicación se cerrará. Si el escritorio no ofrece bandeja, **×** termina SoundAven. Si el anfitrión de la bandeja desaparece con la ventana cerrada, SoundAven intenta volver a mostrarla.
 
 ## Servicio independiente sin interfaz
 
@@ -53,7 +53,7 @@ Con el servicio activo abre la interfaz y guarda el perfil para enviar cambios a
 
 ## Perfiles y curva de ecualización
 
-El espectro se pausa mientras eliges un perfil o tema. El audio sigue procesándose. En **Bandas** puedes elegir con un clic [10](docs/mode10.png), [15](docs/mode15.png) o [31](docs/mixer.png). Al cambiar de modo, SoundVell interpola las ganancias en una escala logarítmica de frecuencias. Guarda una copia antes de reducir el número de bandas para conservar los ajustes finos. Cada perfil recupera su modo y todas sus ganancias. Los perfiles antiguos de diez bandas siguen funcionando.
+El espectro se pausa mientras eliges un perfil o tema. El audio sigue procesándose. En **Bandas** puedes elegir con un clic [10](docs/mode10.png), [15](docs/mode15.png) o [31](docs/mixer.png). Al cambiar de modo, SoundAven interpola las ganancias en una escala logarítmica de frecuencias. Guarda una copia antes de reducir el número de bandas para conservar los ajustes finos. Cada perfil recupera su modo y todas sus ganancias. Los perfiles antiguos de diez bandas siguen funcionando.
 
 El selector superior reúne 12 perfiles de fábrica y tus perfiles locales. Arrastra una banda para cambiar su ganancia entre −12 y +12 dB. Con el botón derecho la devuelves a cero. La curva conecta las ganancias configuradas, no representa una medición acústica.
 

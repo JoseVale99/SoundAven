@@ -1,5 +1,5 @@
 [Unit]
-Description=SoundVell stereo audio processor
+Description=SoundAven stereo audio processor
 After=pipewire.service wireplumber.service
 Wants=pipewire.service
 

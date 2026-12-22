@@ -132,8 +132,8 @@ int timbryx_run(void *user,void *audio_user,void (*process)(void*,float*,unsigne
     if (!loop) return -ENOMEM;
     struct bridge b={.has_requested=supports_requested(),.user=user,.audio_user=audio_user,.process=process,.device=device,.player=player,.initial=true};
     pw_loop_enter(loop);
-    b.in=pw_stream_new_simple(loop,"SoundVell",pw_properties_new(
-        PW_KEY_NODE_NAME,"timbryx",PW_KEY_NODE_DESCRIPTION,"SoundVell",
+    b.in=pw_stream_new_simple(loop,"SoundAven",pw_properties_new(
+        PW_KEY_NODE_NAME,"timbryx",PW_KEY_NODE_DESCRIPTION,"SoundAven",
         PW_KEY_MEDIA_CLASS,"Audio/Sink",PW_KEY_NODE_VIRTUAL,"true",
         "node.group","timbryx.bridge","node.want-driver","true",
         PW_KEY_NODE_RATE,"1/48000",SPA_KEY_AUDIO_POSITION,"[ FL FR ]",NULL),&input,&b);
@@ -182,7 +182,7 @@ int timbryx_run(void *user,void *audio_user,void (*process)(void*,float*,unsigne
         if (!next) continue;
         current=strdup(next);
         if (!current) {b.error=-ENOMEM;break;}
-        b.out=pw_stream_new_simple(loop,"SoundVell Output",pw_properties_new(
+        b.out=pw_stream_new_simple(loop,"SoundAven Output",pw_properties_new(
             PW_KEY_NODE_NAME,"timbryx.output","target.object",next,
             // WirePlumber 0.4.8 only reads the legacy property.
             "node.target",next,
