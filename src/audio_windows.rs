@@ -2,6 +2,8 @@
 //! virtual rendering endpoint; never capture a physical endpoint or microphone.
 //! This is not a distributable virtual-driver implementation.
 use super::{OutputDevice, Pending};
+#[path = "windows_volume.rs"]
+mod windows_volume;
 use crate::{routing::Event, spectrum::Meter};
 use std::{
     collections::VecDeque,
@@ -19,6 +21,8 @@ const RATE: usize = 48_000;
 const FRAME_BYTES: usize = 8;
 const MAX_QUEUED: usize = 1_920; // 40 ms, bounded even if clocks diverge
 const PREFILL: usize = 480;
+#[cfg(test)]
+static RENDER_PEAK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
@@ -205,6 +209,11 @@ pub fn run(
     let mut raw = vec![0u8; cap_frames * FRAME_BYTES];
     let mut frames = vec![[0.0f32; 2]; cap_frames];
     let mut queue = VecDeque::with_capacity(MAX_QUEUED);
+    // On a dedicated render-loopback endpoint the master control may be
+    // downstream of capture (observed with Boom). Apply it to our rendered
+    // signal without changing the physical endpoint or any other session.
+    let volume = windows_volume::VolumeFollower::start(source.id.clone())?;
+    let mut master = windows_volume::SmoothedGain::new(volume.gain());
     let mut playback = Playback::open(&en, &output_id)?;
     let mut engine = Engine::default();
     let mut prefilling = true;
@@ -289,12 +298,19 @@ pub fn run(
                 if prefilling && queue.len() >= PREFILL {
                     prefilling = false;
                 }
+                let target_gain = volume.gain();
                 for bytes in playback.bytes[..space * 8].as_chunks_mut::<8>().0 {
                     let frame = if prefilling {
                         [0.; 2]
                     } else {
                         queue.pop_front().unwrap_or([0.; 2])
                     };
+                    let frame = master.apply(frame, target_gain);
+                    #[cfg(test)]
+                    RENDER_PEAK.fetch_max(
+                        frame[0].abs().max(frame[1].abs()).to_bits(),
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
                     bytes[..4].copy_from_slice(&frame[0].to_le_bytes());
                     bytes[4..].copy_from_slice(&frame[1].to_le_bytes());
                 }
@@ -359,6 +375,11 @@ fn windows_hardware_preview() {
         .find(|d| d.id == source_id && virtual_endpoint(&d.label))
         .expect("dedicated virtual endpoint");
     let dev = en.get_device(&source.id).unwrap();
+    let endpoint = windows_volume::endpoint(&source.id).unwrap();
+    let (scalar, db, muted) = windows_volume::level(&endpoint).unwrap();
+    let expected_gain = windows_volume::endpoint_gain(scalar, db, muted);
+    assert!(expected_gain > 0.0, "Choose an unmuted test source");
+    eprintln!("virtual endpoint master = {scalar:.3}, {db:.2} dB");
     let manager = dev.get_iaudiosessionmanager().unwrap();
     let sessions = manager.get_audiosessionenumerator().unwrap();
     for i in 0..sessions.get_count().unwrap() {
@@ -382,6 +403,8 @@ fn windows_hardware_preview() {
         let start = Instant::now();
         let mut phase = 0usize;
         let mut peaks = [0f32; 4];
+        let mut output_peaks = [0f32; 4];
+        RENDER_PEAK.store(0, Relaxed);
         let mut stage = 0usize;
         while start.elapsed() < Duration::from_millis(3650) && !worker.is_finished() {
             let elapsed = start.elapsed().as_millis();
@@ -417,8 +440,10 @@ fn windows_hardware_preview() {
                     .unwrap();
             }
             let peak = f32::from_bits(meter.peak.swap(0, Relaxed));
+            let rendered = f32::from_bits(RENDER_PEAK.swap(0, Relaxed));
             if elapsed > 400 + 900 * stage as u128 && elapsed < 900 + 900 * stage as u128 {
                 peaks[stage] = peaks[stage].max(peak);
+                output_peaks[stage] = output_peaks[stage].max(rendered);
             }
             let _ = tone.event.wait_for_event(25);
         }
@@ -446,6 +471,14 @@ fn windows_hardware_preview() {
             peaks[3] > 0.0001 && peaks[3] < peaks[0] * 0.5,
             "Reenabled effects use the prior gain"
         );
+        for (input, output) in peaks.iter().zip(output_peaks) {
+            let expected = input * expected_gain;
+            assert!(
+                (output - expected).abs() < expected * 0.15 + 0.00002,
+                "Windows master level applied to rendered samples"
+            );
+        }
+        eprintln!("master-adjusted output peaks: {output_peaks:?}");
         thread::sleep(Duration::from_millis(200));
     }
 }

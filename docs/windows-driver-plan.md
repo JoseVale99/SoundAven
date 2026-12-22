@@ -1,0 +1,13 @@
+# Independent SoundAven endpoint for Windows
+
+Release acceptance: Windows exposes SoundAven Speakers (SoundAven Audio Enhancer), distinct from the microphone and actual speakers. Music, calls, games and system sounds that use the default playback endpoint all traverse the same Rust processing path. Console, multimedia and communication playback roles are opt-in; the mic remains unchanged. A playback app explicitly bound to a physical endpoint remains outside processing. Never intercept SoundAven's own render session.
+
+## Implementation and validation milestones
+
+1. Develop a dedicated virtual rendering endpoint. Start from Microsoft's [SysVAD sample](https://learn.microsoft.com/en-us/samples/microsoft/windows-driver-samples/sysvad-virtual-audio-device-driver-sample/), whose sample loopback simulates audio with a tone: the sample alone is not a working equalizer capture driver. Preserve upstream notices; implement genuine streaming, endpoint volume/mute and a stable device identity rather than relabeling a third-party driver.
+2. Connect the endpoint to the existing WASAPI + Rust DSP bridge. The driver and app must agree where master volume/mute are applied so neither is ignored or applied twice. Keep playback to a distinct physical endpoint; switch effects via dry/wet transition without tearing down the endpoint.
+3. Offer explicit default-output selection and safe restoration when quitting or uninstalling; handle device unplug/reconnect, sleep/wake, crashes, exclusive/protected playback limits, concurrent apps and communications roles. Avoid changing microphone devices. If a driver/backend failure occurs, restore/or guide to the physical output rather than leave the desktop silent.
+4. Build with a supported Visual Studio + Windows Driver Kit toolchain, test in an isolated VM, then perform appropriate HLK validation and obtain Microsoft-compatible trusted driver signing. Microsoft's [driver signing options](https://learn.microsoft.com/windows-hardware/drivers/dashboard/driver-signing-offerings) describe the Hardware Dev Center and EV certificate requirement for attestation. A Store app signature is not a driver signature; do not disable Secure Boot or signature verification on users' machines.
+5. Package an installer only when the driver installs and uninstalls with trusted signing, no third-party virtual driver prerequisite, and real system-wide tests. No public release yet.
+
+Current Windows preview uses an already-installed virtual endpoint exclusively for local testing. Visual Studio/WDK were not found on the development PC; an installed trusted driver and signing credentials have not been established.
