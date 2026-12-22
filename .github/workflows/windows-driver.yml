@@ -22,6 +22,8 @@ jobs:
           sparse-checkout: audio/simpleaudiosample
           persist-credentials: false
       - uses: microsoft/setup-msbuild@v2
+        with:
+          msbuild-architecture: x64
       - name: Apply reviewed source changes
         shell: pwsh
         run: |
