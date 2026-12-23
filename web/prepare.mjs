@@ -14,7 +14,7 @@ await mkdir(output);
 for (const line of manifest.trim().split("\n").filter(Boolean)) {
   const [digest, name] = line.split(/\s+/);
   if (
-    !/^timbryx[-_][\w.~+-]+(amd64|x86_64)\.(deb|rpm|tar\.gz|AppImage)$/.test(
+    !/^(?:soundaven|timbryx)[-_.][\w.~+-]+(amd64|x86_64)\.(deb|rpm|tar\.gz|AppImage)$/i.test(
       name,
     )
   )

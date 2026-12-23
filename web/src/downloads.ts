@@ -42,6 +42,7 @@ async function latest(): Promise<Release> {
   ) {
     throw new Error("Invalid release");
   }
+  // Prefer SoundAven builds if a release also contains legacy packages.
   const files = (data.assets as Asset[])
     .filter(
       (a) =>
@@ -49,9 +50,14 @@ async function latest(): Promise<Release> {
         a.size > 0 &&
         a.browser_download_url.startsWith(releases + "/download/"),
     )
-    .map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url }));
+    .map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url }))
+    .sort(
+      (a, b) =>
+        Number(/^soundaven[-_.]/i.test(b.name)) -
+        Number(/^soundaven[-_.]/i.test(a.name)),
+    );
   return {
-    version: data.tag_name,
+    version: data.tag_name.replace(/timbryx/gi, "SoundAven"),
     files,
     page: releases + "/tag/" + encodeURIComponent(data.tag_name),
   };
