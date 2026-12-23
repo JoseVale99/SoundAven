@@ -218,29 +218,48 @@
       <div id="files" aria-live="polite">Buscando paquetes…</div>
     </dialog>
     <dialog id="gallery" aria-labelledby="gallery-title">
-      <form method="dialog"><button aria-label="Cerrar">×</button></form>
+      <form method="dialog">
+        <button aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M6 18L18 6" />
+          </svg>
+        </button>
+      </form>
       <h2 id="gallery-title" data-en="SoundAven themes">Temas de SoundAven</h2>
       <div id="slide"></div>
-      <div class="chooser">
-        <button id="prev" type="button">←</button>
-        <div class="palette-info">
-          <div id="palette-label" aria-live="polite">
-            <i></i><strong></strong><small></small>
-          </div>
-          <input
-            type="range"
-            id="palette"
-            min="0"
-            step="1"
-            value="0"
-            aria-labelledby="gallery-title"
-          />
-        </div>
-        <button id="next" type="button">→</button>
+      <div class="palette-strip">
+        <div id="swatches" aria-hidden="true"></div>
+        <input
+          type="range"
+          id="palette"
+          min="0"
+          step="1"
+          value="0"
+          aria-labelledby="gallery-title"
+        />
       </div>
-      <button id="apply" data-en="Use in preview">
-        Usar en la vista previa
-      </button>
+      <div class="chooser">
+        <div class="theme-nav">
+          <button id="prev" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 12H4m7-7-7 7 7 7" />
+            </svg>
+          </button>
+          <button id="next" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 12h16m-7-7 7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+        <div id="palette-label" aria-live="polite">
+          <strong></strong><small></small>
+        </div>
+        <button id="apply">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m4 12 5 5L20 6" /></svg
+          ><span data-en="Use in preview">Usar en la vista previa</span>
+        </button>
+      </div>
     </dialog>
   </body>
 </html>

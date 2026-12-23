@@ -518,13 +518,11 @@ form button {
   outline: 2px solid var(--accent-color);
   outline-offset: 3px;
 }
-#explore,
-#apply {
+#explore {
   display: flex;
   margin: 20px auto 0;
 }
-#explore i,
-#palette-label i {
+#explore i {
   width: 14px;
   height: 14px;
   border-radius: 50%;
@@ -547,46 +545,171 @@ form button {
   overflow: hidden;
   touch-action: pan-y;
 }
-.chooser,
-#palette-label {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
+
+#gallery button {
+  border-radius: 8px;
+  user-select: none;
+  transform: none;
 }
-.chooser {
-  margin-top: 20px;
-  gap: clamp(12px, 3vw, 36px);
-}
-.chooser button {
+#gallery form button,
+.theme-nav button {
   width: 42px;
   height: 42px;
   padding: 0;
-  font-size: 22px;
-  background: var(--surface);
+  background: transparent;
   color: var(--ink);
 }
-.palette-info {
-  width: min(58%, 380px);
+#gallery form button {
+  top: clamp(10px, 2.7vw, 28px);
+  right: clamp(8px, 2vw, 22px);
 }
-#palette-label {
-  gap: 8px;
+#gallery form button:hover,
+.theme-nav button:hover {
+  background: var(--surface);
 }
-#palette-label small {
-  white-space: nowrap;
-  margin: 0;
-  font-variant-numeric: tabular-nums;
+#gallery svg:not(.mixer svg) {
+  width: 22px;
+  height: 22px;
+  stroke-width: 1.7;
+}
+.palette-strip {
+  position: relative;
+  margin: 14px 0 16px;
+}
+#swatches {
+  display: flex;
+  align-items: center;
+  gap: clamp(2px, 0.46vw, 6px);
+  height: 48px;
+  padding-inline: 2px;
+}
+#swatches i {
+  flex: 1;
+  height: 24px;
+  border-radius: 4px;
+  background: linear-gradient(to top, var(--base) 30%, var(--tone) 30%);
+  box-shadow: inset 0 0 0 1px #18171412;
+  transition: height 0.18s ease-out;
+}
+#swatches .selected {
+  height: 36px;
+  outline: 1.5px solid var(--ink);
+  outline-offset: 2px;
 }
 #palette {
+  position: absolute;
+  inset: 0;
+  margin: 0;
   width: 100%;
-  display: block;
-  accent-color: var(--orange);
-  margin: 8px 0 0;
-  cursor: pointer;
+  height: 100%;
+  appearance: none;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+#palette::-webkit-slider-thumb {
+  appearance: none;
+  width: calc(100% / var(--count));
+  height: 100%;
+}
+#palette::-moz-range-thumb {
+  width: calc(100% / var(--count));
+  border: 0;
+}
+.palette-strip:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.chooser,
+.theme-nav,
+#palette-label {
+  display: flex;
+  align-items: center;
+}
+.theme-nav {
+  gap: 4px;
+}
+.theme-nav button svg {
+  transition: transform 0.18s;
+}
+#prev:hover svg {
+  transform: translateX(-3px);
+}
+#next:hover svg {
+  transform: translateX(3px);
+}
+#palette-label {
+  gap: 12px;
+  border-left: 1px solid var(--line);
+  padding-left: 20px;
+  margin-left: 16px;
+}
+#palette-label strong {
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.6px;
+}
+#palette-label small {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  font-size: 13px;
 }
 #apply {
-  margin-top: 14px;
+  margin-left: auto;
+  background: var(--base);
+  color: var(--tone);
+  padding: 12px 18px;
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 32%, transparent);
+}
+#apply:hover {
+  background: var(--tone);
+  color: var(--base);
+}
+#gallery #apply svg {
+  width: 18px;
+  stroke-width: 2.2;
+}
+@media (max-width: 600px) {
+  .chooser {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  #palette-label {
+    order: -1;
+    border: none;
+    margin: 0;
+    padding: 0;
+    gap: 8px;
+  }
+  #palette-label strong {
+    font-size: 18px;
+  }
+  #apply {
+    width: 100%;
+    margin-top: 12px;
+  }
+  .palette-strip {
+    margin: 8px 0;
+  }
+  #swatches i {
+    border-radius: 2px;
+  }
+  #swatches .selected {
+    outline-offset: 1px;
+  }
 }
 body:has(#gallery[open]) {
   overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  #swatches i,
+  .theme-nav button svg {
+    transition: none;
+  }
+  .theme-nav button:hover svg {
+    transform: none;
+  }
 }
