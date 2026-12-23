@@ -1,7 +1,7 @@
 import { t } from "./preferences";
 import "./wave";
 import "./gallery";
-import { setupDownloads } from "./downloads";
+import { setupDownloads, setupStars } from "./downloads";
 
 const ua = navigator.userAgent;
 const system = /Android/.test(ua)
@@ -38,6 +38,7 @@ function platform() {
   return message;
 }
 setupDownloads(platform);
+void setupStars();
 
 // Preserve native link behavior for modified clicks and old bookmarks.
 function visitSection(hash: string, fromBookmark = false) {

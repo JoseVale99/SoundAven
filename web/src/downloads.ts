@@ -1,7 +1,53 @@
 import { t } from "./preferences";
 const repo = "JoseVale99/SoundAven";
 const releases = `https://github.com/${repo}/releases`;
-const endpoint = `https://api.github.com/repos/${repo}/releases/latest`;
+const repository = `https://api.github.com/repos/${repo}`;
+const endpoint = repository + "/releases/latest";
+
+export async function setupStars() {
+  const link = document.querySelector<HTMLAnchorElement>("#stars")!;
+  const counter = link.querySelector("b")!;
+  let stars: number | undefined;
+  function renderStars() {
+    if (stars === undefined) return;
+    const lang = document.documentElement.lang;
+    const full = stars.toLocaleString(lang);
+    counter.textContent =
+      stars < 1000
+        ? full
+        : stars.toLocaleString(lang, {
+            notation: "compact",
+            maximumFractionDigits: 1,
+          });
+    link.title = t(`Estrellas en GitHub: ${full}`, `GitHub stars: ${full}`);
+    link.setAttribute("aria-label", link.title);
+  }
+  document.addEventListener("soundaven-language", renderStars);
+  const key = "soundaven.stars";
+  try {
+    const cached = JSON.parse(localStorage.getItem(key) || "null");
+    if (Number.isSafeInteger(cached?.count) && cached.count >= 0) {
+      stars = cached.count;
+      renderStars();
+      if (Date.now() - cached.time < 900000) return;
+    }
+  } catch {
+    /* Storage may be blocked. */
+  }
+  try {
+    const response = await fetch(repository, {
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!response.ok) return;
+    const { stargazers_count: count } = await response.json();
+    if (!Number.isSafeInteger(count) || count < 0) return;
+    stars = count;
+    renderStars();
+    localStorage.setItem(key, JSON.stringify({ count, time: Date.now() }));
+  } catch {
+    /* Keep the repository link and last known count available offline. */
+  }
+}
 const formats = () => [
   [".appimage", t("AppImage · Portátil", "AppImage · Portable")],
   [".deb", t("DEB · Debian y Ubuntu", "DEB · Debian and Ubuntu")],
