@@ -787,3 +787,7 @@ fn windows_hardware_preview() {
         thread::sleep(Duration::from_millis(200));
     }
 }
+
+#[cfg(test)]
+#[path = "windows_native_lab.rs"]
+mod windows_native_lab;
