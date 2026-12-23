@@ -38,6 +38,7 @@ export async function setupStars() {
   }
   try {
     const response = await fetch(repository, {
+      credentials: "omit",
       signal: AbortSignal.timeout(6000),
     });
     if (!response.ok) return;
