@@ -27,3 +27,31 @@
   before a production-signed driver and installer. Microsoft EV/Hardware Dev
   Center requirements remain; no public release.
 
+
+## Successful follow-up - 2026-12-23 UTC
+
+- Combined Fedora changes and the Windows native media integration in
+  `feature/windows-wasapi`; the app and native test source at `9293fd9`.
+  GitHub Linux/Windows Checks passed for `2ad0abd` and `ff6ce44`.
+- Recovered the existing isolated Windows 11 guest and installed Guest
+  Additions. Preserved an offline clean snapshot, then trusted only the
+  verified ephemeral lab signing certificate inside the guest and rebooted it.
+  No driver, certificate or boot-setting change was made on the physical host.
+- PnP added the package as `oem4.inf` and installed `ROOT\SOUNDAVEN_AUDIO\0000`.
+  SoundAvenAudio service was RUNNING; Windows exposed `Speakers (SoundAven
+  Audio Enhancer)` as Started, alongside the existing physical guest HDA
+  speaker and microphone. No additional microphone endpoint was registered.
+- `--windows-endpoints` identified the native endpoint by PnP identity with
+  no development source override. The physical guest HDA remained default.
+- Ran `native_endpoint_carries_two_independent_streams` three times with
+  the actual installed driver; all passed (23.29, 23.35, 23.29 seconds).
+  Distinct 523 Hz and 997 Hz tones were rendered from independent sessions;
+  source and physical-output loopback measurements showed silence, each
+  individual tone, and both simultaneously in the intended stereo channels.
+  The test verified master -6 dB attenuation applied once, mute, -12 dB DSP,
+  dry bypass and effect re-enable, stream removal, final silence, and restored
+  initial endpoint levels. No Boom/FxSound dependency or recorded user audio.
+- This validates the native route in one isolated guest with synthetic audio;
+  long-session/physical-device testing, default-role selection and recovery,
+  production Microsoft signing, installer validation and release remain open.
+  The temporary certificate is not a production signature.
