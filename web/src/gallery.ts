@@ -10,14 +10,24 @@ const prev = document.querySelector<HTMLButtonElement>("#prev")!;
 const next = document.querySelector<HTMLButtonElement>("#next")!;
 const label = document.querySelector<HTMLElement>("#palette-label")!;
 const fan = document.querySelectorAll<HTMLElement>(".theme-fan i");
-function updateFan(selected: number) {
+function updateThemePreview(selected: number) {
+  // Keep dark mode dark when previewing a light desktop palette.
+  const palette = palettes[selected];
+  const [r, g, b] = [1, 3, 5].map((i) =>
+    parseInt(palette.bg.slice(i, i + 2), 16),
+  );
+  const dark = 0.299 * r + 0.587 * g + 0.114 * b < 128 ? palette : palettes[0];
+  const style = document.documentElement.style;
+  style.setProperty("--app-bg", dark.bg);
+  style.setProperty("--app-text", dark.text);
+  style.setProperty("--app-accent", dark.accent);
   fan.forEach((card, i) => {
     const palette = palettes[(selected + fan.length - 1 - i) % palettes.length];
     card.style.setProperty("--tone", palette.accent);
     card.style.setProperty("--base", palette.bg);
   });
 }
-updateFan(0);
+updateThemePreview(0);
 let chosen = 0;
 let index = 0;
 range.max = String(palettes.length - 1);
@@ -123,7 +133,7 @@ dialog.onclose = () => {
 };
 document.querySelector<HTMLButtonElement>("#apply")!.onclick = () => {
   chosen = index;
-  updateFan(chosen);
+  updateThemePreview(chosen);
   dialog.close();
 };
 prev.onclick = () => select(index - 1, -1);

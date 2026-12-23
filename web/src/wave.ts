@@ -39,6 +39,11 @@ function draw() {
   }
 
   // One gradient and one stroke for the entire waveform.
+  const root = document.documentElement;
+  const accent =
+    root.dataset.theme === "dark"
+      ? root.style.getPropertyValue("--app-accent")
+      : "";
   const gradient = ctx.createLinearGradient(0, 0, width, 0);
   ctx.beginPath();
   for (let i = 0; i < width; i += step) {
@@ -56,7 +61,12 @@ function draw() {
     const radius = (Math.min(0.97, amplitude * ripple) * height) / 2;
     if (i % (step * 6) === 0) {
       const hue = 12 + 12 * Math.sin(9 * x + time * 0.4) ** 2;
-      gradient.addColorStop(x, `hsl(${hue} 96% ${75 - 21 * amplitude}%)`);
+      gradient.addColorStop(
+        x,
+        accent
+          ? `color-mix(in srgb, ${accent}, white ${(1 - amplitude) * 35}%)`
+          : `hsl(${hue} 96% ${75 - 21 * amplitude}%)`,
+      );
     }
     ctx.moveTo(i, height / 2 - radius);
     ctx.lineTo(i, height / 2 + radius);
@@ -90,6 +100,11 @@ function sync() {
 document.addEventListener("soundaven-language", () => {
   if (preview.width > 10) drawMixer(time);
   sync();
+});
+new MutationObserver(() => {
+  if (paused) draw();
+}).observe(document.documentElement, {
+  attributeFilter: ["data-theme", "style"],
 });
 document.addEventListener("visibilitychange", sync);
 motion.onclick = () => {

@@ -519,14 +519,33 @@ form button {
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #131313;
-  --ink: #faf8f3;
-  --line: #383736;
-  --surface: #232322;
-  --muted: #c7c5bf;
-  --detail: #aaa8a2;
-  --orange: #ff774d;
-  --accent: #ff946e;
+  --paper: var(--app-bg, #171614);
+  --ink: var(--app-text, #faf9f5);
+  --orange: var(--app-accent, #ff6633);
+  --surface: color-mix(in srgb, var(--paper), var(--ink) 6%);
+  --line: color-mix(in srgb, var(--paper), var(--ink) 16%);
+  --muted: color-mix(in srgb, var(--paper), var(--ink) 77%);
+  --detail: color-mix(in srgb, var(--paper), var(--ink) 66%);
+  --accent: color-mix(in srgb, var(--orange), var(--ink) 22%);
+}
+[data-theme="dark"]
+  :is(.cta, .tools [data-open], #profiles [aria-pressed="true"]) {
+  color: var(--paper);
+  background: var(--orange);
+  box-shadow: none;
+}
+[data-theme="dark"] :is(.cta, .tools [data-open]):hover {
+  background: var(--accent);
+}
+[data-theme="dark"] #motion {
+  border-color: var(--line);
+}
+[data-theme="dark"] .scale span:before {
+  border-color: var(--detail);
+}
+[data-theme="dark"] #preview {
+  outline: 1px solid var(--line);
+  outline-offset: -1px;
 }
 :root:not([data-theme="dark"]) .sun,
 [data-theme="dark"] .moon {
