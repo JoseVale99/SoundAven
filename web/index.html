@@ -14,10 +14,10 @@
       } catch {}
     </script>
     <link rel="icon" href="./soundaven.svg" />
-    <title>SoundAven | Ecualizador para Linux</title>
+    <title>SoundAven | Ecualizador para Linux y Windows</title>
     <meta
       name="description"
-      content="Personaliza el sonido de Linux con hasta 31 bandas, perfiles por dispositivo y procesamiento nativo en PipeWire."
+      content="Ecualizador nativo en Rust para Linux y Windows, con hasta 31 bandas y perfiles por dispositivo. La versión de Windows está en preparación."
     />
     <link rel="stylesheet" href="./src/style.css" />
     <script type="module" src="./src/main.ts"></script>
@@ -92,15 +92,18 @@
           ></span>
         </h1>
         <p
-          data-en="A native Linux equalizer with up to 31 bands and profiles for each device. Powered by PipeWire."
+          data-en="A native Rust equalizer for Linux and Windows, with up to 31 bands and per-device profiles."
         >
-          Ecualizador nativo para Linux con hasta 31 bandas y perfiles para cada
-          dispositivo. Impulsado por PipeWire.
+          Ecualizador nativo en Rust para Linux y Windows, con hasta 31 bandas y perfiles por dispositivo.
         </p>
         <button class="cta" data-open>
-          <svg><use href="#down" /></svg><span>Descargas para Linux</span>
+          <svg><use href="#down" /></svg><span>Ver descargas</span>
         </button>
-        <small id="platform">Linux x86_64</small>
+        <div class="platforms" aria-label="Plataformas">
+          <span class="platform-chip"><strong>Linux</strong> <span>x86-64</span></span>
+          <span class="platform-chip"><strong>Windows 11</strong> <span data-en="x64 · In preparation">x64 · En preparación</span></span>
+        </div>
+        <small id="platform" aria-live="polite">Linux y Windows</small>
         <div class="visual" aria-hidden="true">
           <canvas></canvas>
           <div class="scale">
@@ -217,8 +220,8 @@
           <summary data-en="Is SoundAven available for Windows or macOS?">
             ¿Hay versiones para Windows o macOS?
           </summary>
-          <span data-en="SoundAven currently runs only on Linux with PipeWire."
-            >Por ahora, SoundAven solo funciona en Linux con PipeWire.</span
+          <span data-en="SoundAven uses PipeWire on Linux and WASAPI on Windows 11 x64. The Windows installer is in preparation. macOS is not supported."
+            >SoundAven usa PipeWire en Linux y WASAPI en Windows 11 x64. El instalador de Windows está en preparación. macOS no es compatible.</span
           >
         </details>
       </section>
@@ -229,11 +232,16 @@
     </footer>
     <dialog aria-labelledby="title">
       <form method="dialog"><button aria-label="Cerrar">×</button></form>
-      <h2 id="title" data-en="SoundAven for Linux">SoundAven para Linux</h2>
+      <h2 id="title" data-en="SoundAven downloads">Descargas de SoundAven</h2>
       <p id="system"></p>
       <p data-en="Linux x86‑64 · Requires PipeWire and WirePlumber.">
         Linux x86‑64 · Requiere PipeWire y WirePlumber.
       </p>
+      <div class="windows-availability">
+        <strong>Windows 11 x64</strong>
+        <span data-en="In preparation · installer not available yet">En preparación · instalador aún no disponible</span>
+      </div>
+      <h3 class="download-os" data-en="Linux packages">Paquetes de Linux</h3>
       <div id="files" aria-live="polite">Buscando paquetes…</div>
     </dialog>
     <dialog id="gallery" aria-labelledby="gallery-title">

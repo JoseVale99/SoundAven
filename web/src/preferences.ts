@@ -48,12 +48,13 @@ function translate() {
   language.title = t("Switch to English", "Cambiar a español");
   language.setAttribute("aria-label", language.title);
   document.title =
-    "SoundAven | " + t("Ecualizador para Linux", "Linux equalizer");
+    "SoundAven | " + t("Ecualizador para Linux y Windows", "Linux and Windows equalizer");
   document.querySelector<HTMLMetaElement>("meta[name=description]")!.content =
     t(
-      "Personaliza el sonido de Linux con hasta 31 bandas, perfiles por dispositivo y procesamiento nativo en PipeWire.",
-      "Shape your Linux audio with up to 31 bands, per-device profiles and native PipeWire processing.",
+      "Ecualizador nativo en Rust para Linux y Windows, con hasta 31 bandas y perfiles por dispositivo. La versión de Windows está en preparación.",
+      "Native Rust equalizer for Linux and Windows, with up to 31 bands and per-device profiles. The Windows version is in preparation.",
     );
+  document.querySelector(".platforms")!.setAttribute("aria-label", t("Plataformas", "Platforms"));
   for (const { element, es, en } of translations)
     element.textContent = t(es, en);
   document
