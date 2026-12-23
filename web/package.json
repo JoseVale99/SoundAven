@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node prepare.mjs && vite",
+    "dev": "node prepare.mjs --local-downloads && vite",
     "build": "node prepare.mjs && tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --skipLibCheck src/main.ts && vite build --base=./",
     "preview": "vite preview"
   },

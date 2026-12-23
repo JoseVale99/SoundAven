@@ -898,3 +898,12 @@ body:has(#gallery[open]) {
 @media (prefers-reduced-motion: reduce) {
   .guide-highlight { animation: none; }
 }
+
+/* Platform availability, without implying an unpublished download. */
+.platforms { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 16px auto 2px; }
+.platform-chip { display: inline-flex; align-items: center; gap: 8px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; }
+.platform-chip strong { font-weight: 700; }
+.platform-chip span { opacity: .78; }
+.windows-availability { display: grid; gap: 5px; border: 1px solid var(--line); padding: 12px; margin: 14px 0; border-radius: 8px; }
+.windows-availability span { font-size: 13px; opacity: .8; }
+.download-os { font-size: 16px; margin: 12px 0 6px; }

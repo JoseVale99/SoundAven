@@ -5,12 +5,14 @@ import ts from "typescript";
 import { buildThemeBootstrap } from "./theme-bootstrap.mjs";
 
 const output = "public/downloads";
-const manifest = await readFile("../target/dist/SHA256SUMS", "utf8").catch(
+const includeLocal = process.argv.includes("--local-downloads");
+// Public builds must never include unsigned local packages.
+const manifest = includeLocal ? await readFile("../target/dist/SHA256SUMS", "utf8").catch(
   (error) => {
     if (error.code !== "ENOENT") throw error;
     return "";
   },
-);
+) : "";
 const files = [];
 await rm(output, { recursive: true, force: true });
 await mkdir(output);
