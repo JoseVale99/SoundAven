@@ -22,5 +22,6 @@ invent a Windows asset or link to unsigned laboratory artifacts.
 See https://developers.cloudflare.com/pages/configuration/build-configuration/
 and https://developers.cloudflare.com/pages/configuration/custom-domains/.
 
-The domain and Cloudflare project have not been created or published as part
-of this preparation.
+The site has since been deployed through Cloudflare Pages Direct Upload.
+See [the deployment guide](../docs/README-cloudflare-dev-ar.md) for the
+verified steps and the active domain.
