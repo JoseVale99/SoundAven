@@ -13,14 +13,42 @@ let chosen = 0;
 let index = 0;
 range.max = String(palettes.length - 1);
 const strip = document.querySelector<HTMLElement>("#swatches")!;
-range.style.setProperty("--count", String(palettes.length));
-const bars = palettes.map(({ accent, bg }) => {
-  const bar = document.createElement("i");
-  bar.style.setProperty("--tone", accent);
-  bar.style.setProperty("--base", bg);
-  strip.append(bar);
-  return bar;
-});
+const rail = strip.parentElement!;
+const cycle = document.querySelector<HTMLButtonElement>("#cycle")!;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+const count = palettes.length;
+// Duplicate the ends so the strip can slide across the last/first boundary.
+const bars = [...palettes, ...palettes, ...palettes].map(
+  ({ accent, bg, name }, i) => {
+    const bar = document.createElement("i");
+    bar.style.setProperty("--tone", accent);
+    bar.style.setProperty("--base", bg);
+    bar.title = name;
+    bar.onclick = () => select(i - count, Math.sign(i - count - index));
+    strip.append(bar);
+    return bar;
+  },
+);
+let timer: number | undefined;
+let playing = false;
+function autoplay(enabled: boolean) {
+  playing = enabled;
+  clearInterval(timer);
+  label.setAttribute("aria-live", playing ? "off" : "polite");
+  cycle.dataset.playing = String(playing);
+  cycle.title = playing
+    ? t("Pausar carrusel", "Pause carousel")
+    : t("Reproducir carrusel", "Play carousel");
+  cycle.setAttribute("aria-label", cycle.title);
+  if (playing && dialog.open && !document.hidden)
+    timer = window.setInterval(() => select(index + 1, 1), 4000);
+}
+cycle.onclick = () => autoplay(!playing);
+document.addEventListener("visibilitychange", () => autoplay(playing));
+reduced.addEventListener("change", () => autoplay(false));
+dialog.onpointerdown = (e) => {
+  if (!cycle.contains(e.target as Node)) autoplay(false);
+};
 function translate() {
   dialog
     .querySelector("form button")!
@@ -38,7 +66,8 @@ translate();
 document.addEventListener("soundaven-language", translate);
 
 function select(value: number, direction = 0) {
-  bars[index].classList.remove("selected");
+  const delta = value - index;
+  bars[count + index].classList.remove("selected");
   index = (value + palettes.length) % palettes.length;
   const palette = palettes[index];
   range.value = String(index);
@@ -46,11 +75,22 @@ function select(value: number, direction = 0) {
   label.querySelector("strong")!.textContent = palette.name;
   label.querySelector("small")!.textContent =
     String(index + 1).padStart(2, "0") + " / " + palettes.length;
-  bars[index].classList.add("selected");
+  bars[count + index].classList.add("selected");
+  strip.style.setProperty("--offset", String(-count - index));
+  strip.getAnimations().forEach((a) => a.cancel());
+  if (direction && !reduced.matches) {
+    strip.animate(
+      [
+        { translate: "calc(var(--step) * " + delta + ") 0" },
+        { translate: "0 0" },
+      ],
+      { duration: 420, easing: "cubic-bezier(.22,1,.36,1)" },
+    );
+  }
   dialog.style.setProperty("--base", palette.bg);
   dialog.style.setProperty("--tone", palette.accent);
   setPalette(index);
-  if (direction && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+  if (direction && !reduced.matches) {
     mixer.getAnimations().forEach((animation) => animation.cancel());
     mixer.animate(
       [
@@ -65,9 +105,10 @@ document.querySelector<HTMLButtonElement>("#explore")!.onclick = () => {
   slide.append(mixer);
   dialog.showModal();
   select(chosen);
-  range.focus({ preventScroll: true });
+  autoplay(!reduced.matches);
 };
 dialog.onclose = () => {
+  autoplay(false);
   document.querySelector("#stage")!.append(mixer);
   select(chosen);
 };
@@ -77,8 +118,43 @@ document.querySelector<HTMLButtonElement>("#apply")!.onclick = () => {
 };
 prev.onclick = () => select(index - 1, -1);
 next.onclick = () => select(index + 1, 1);
-range.oninput = () => select(range.valueAsNumber);
+range.oninput = () => {
+  autoplay(false);
+  select(range.valueAsNumber, Math.sign(range.valueAsNumber - index));
+};
+let dragX: number | undefined;
+rail.onpointerdown = (e) => {
+  dragX = e.clientX;
+};
+rail.onpointermove = (e) => {
+  if (dragX === undefined || !e.buttons) return;
+  const step = bars[0].offsetWidth;
+  const jumps = Math.trunc((dragX - e.clientX) / step);
+  if (!jumps) return;
+  rail.setPointerCapture(e.pointerId);
+  dragX -= jumps * step;
+  select(index + jumps);
+};
+rail.onpointerup = rail.onpointercancel = () => {
+  dragX = undefined;
+};
+let scrollDelta = 0;
+rail.onwheel = (e) => {
+  if (e.ctrlKey) return;
+  e.preventDefault();
+  autoplay(false);
+  scrollDelta +=
+    (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) *
+    (e.deltaMode ? 16 : 1);
+  if (Math.abs(scrollDelta) >= 55) {
+    const dir = Math.sign(scrollDelta);
+    scrollDelta = 0;
+    select(index + dir, dir);
+  }
+};
 dialog.onkeydown = (event) => {
+  if (event.target !== cycle || ![" ", "Enter"].includes(event.key))
+    autoplay(false);
   if (
     event.target instanceof HTMLInputElement ||
     !["ArrowLeft", "ArrowRight"].includes(event.key)

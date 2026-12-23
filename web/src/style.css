@@ -572,54 +572,67 @@ form button {
   height: 22px;
   stroke-width: 1.7;
 }
+
 .palette-strip {
   position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
   margin: 14px 0 16px;
+  mask-image: linear-gradient(90deg, transparent, #000 12% 88%, transparent);
 }
 #swatches {
+  --step: clamp(46px, 5vw, 62px);
   display: flex;
   align-items: center;
-  gap: clamp(2px, 0.46vw, 6px);
-  height: 48px;
-  padding-inline: 2px;
+  height: 56px;
+  transform: translateX(calc(50% + (var(--offset) - 0.5) * var(--step)));
 }
 #swatches i {
-  flex: 1;
-  height: 24px;
-  border-radius: 4px;
-  background: linear-gradient(to top, var(--base) 30%, var(--tone) 30%);
-  box-shadow: inset 0 0 0 1px #18171412;
-  transition: height 0.18s ease-out;
+  display: grid;
+  place-items: center;
+  flex: 0 0 var(--step);
+  height: 100%;
+  cursor: pointer;
 }
-#swatches .selected {
-  height: 36px;
+#swatches i::before {
+  content: "";
+  width: 78%;
+  height: 30px;
+  border-radius: 6px;
+  background: linear-gradient(115deg, var(--base) 54%, var(--tone) 55%);
+  box-shadow: inset 0 0 0 1px #18171418;
+  transition: transform 0.2s;
+}
+#swatches i:hover::before {
+  transform: translateY(-3px);
+}
+#swatches .selected::before {
+  transform: scale(1.08);
   outline: 1.5px solid var(--ink);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
 #palette {
   position: absolute;
-  inset: 0;
-  margin: 0;
-  width: 100%;
-  height: 100%;
-  appearance: none;
+  top: 50%;
+  left: 50%;
+  width: 1px;
+  height: 1px;
   opacity: 0;
-  cursor: ew-resize;
-  touch-action: pan-y;
+  pointer-events: none;
 }
-#palette::-webkit-slider-thumb {
-  appearance: none;
-  width: calc(100% / var(--count));
-  height: 100%;
+.palette-strip:has(:focus-visible) .selected::before {
+  outline: 3px solid var(--accent);
 }
-#palette::-moz-range-thumb {
-  width: calc(100% / var(--count));
-  border: 0;
+#cycle[data-playing="true"] path:last-child,
+#cycle[data-playing="false"] path:first-child {
+  display: none;
 }
-.palette-strip:has(:focus-visible) {
-  outline: 2px solid var(--accent);
-  outline-offset: 4px;
-  border-radius: 4px;
+#cycle path:first-child {
+  stroke-width: 3.5;
+}
+#cycle path:last-child {
+  fill: currentColor;
 }
 .chooser,
 .theme-nav,
@@ -694,18 +707,18 @@ form button {
   .palette-strip {
     margin: 8px 0;
   }
-  #swatches i {
-    border-radius: 2px;
+  .theme-nav {
+    gap: 0;
   }
-  #swatches .selected {
-    outline-offset: 1px;
+  .theme-nav button {
+    width: 36px;
   }
 }
 body:has(#gallery[open]) {
   overflow: hidden;
 }
 @media (prefers-reduced-motion: reduce) {
-  #swatches i,
+  #swatches i::before,
   .theme-nav button svg {
     transition: none;
   }
