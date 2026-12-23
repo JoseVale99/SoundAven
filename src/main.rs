@@ -34,6 +34,9 @@ mod audio;
 mod look;
 #[cfg(target_os = "linux")]
 mod media;
+#[cfg(target_os = "windows")]
+#[path = "media_windows.rs"]
+mod media;
 mod routing;
 mod service;
 mod spectrum;
@@ -48,11 +51,11 @@ use timbryx_dsp::Settings;
 type Worker = (audio::Controls, thread::JoinHandle<Result<(), String>>);
 #[derive(Default)]
 struct App {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     player: Option<Arc<media::Player>>,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     media_generation: u64,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     scrub: Option<f64>,
     tray_ready: bool,
     updates: Option<tray::Updates>,
@@ -147,15 +150,15 @@ const PROFILE_SEARCH_ID: &str = "soundaven-profile-search";
 
 #[derive(Debug, Clone)]
 enum Msg {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     Media(Option<Arc<media::Player>>),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     MediaAction(media::Action),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     MediaClock,
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     Scrub(u64, f64),
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     Seek(u64),
     Tray(tray::Event),
     Focused(window::Id),
@@ -277,7 +280,7 @@ impl Drop for App {
     }
 }
 impl App {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn media_view(&self) -> Option<Element<'_, Msg>> {
         self.player.as_ref().map(|p| {
             p.view(
@@ -288,7 +291,7 @@ impl App {
             )
         })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     fn media_view(&self) -> Option<Element<'_, Msg>> {
         None
     }
@@ -479,19 +482,19 @@ impl App {
         }
         match m {
             Msg::Window(_) | Msg::Tray(_) | Msg::Focused(_) | Msg::CloseChoice(_) => {}
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Msg::Media(player) => {
                 self.media_generation = self.media_generation.wrapping_add(1);
                 self.scrub = None;
                 self.player = player;
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Msg::Scrub(generation, seconds) if generation == self.media_generation => {
                 self.scrub = Some(seconds)
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Msg::Scrub(..) | Msg::Seek(_) => {}
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Msg::MediaAction(_) | Msg::MediaClock => {}
             Msg::Resized(height) => self.height = height,
             Msg::Name(v) => self.name = v.chars().take(48).collect(),
@@ -983,9 +986,9 @@ impl App {
         if let Msg::CloseChoice(choice) = m {
             return self.decide_close(choice);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
         let media_update = matches!(&m, Msg::Media(_));
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
         let media_update = false;
         if self.pending_close.is_some()
             && !media_update
@@ -1004,13 +1007,13 @@ impl App {
         let before = self.tray_state();
         let had_worker = self.worker.is_some();
         match m {
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Msg::Seek(generation) if generation == self.media_generation => {
                 if let (Some(player), Some(seconds)) = (&self.player, self.scrub.take()) {
                     return player.seek(seconds);
                 }
             }
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             Msg::MediaAction(action) => {
                 return self
                     .player
@@ -2241,7 +2244,7 @@ fn main() -> iced::Result {
             } else {
                 iced::Subscription::none()
             };
-            #[cfg(target_os = "linux")]
+            #[cfg(any(target_os = "linux", target_os = "windows"))]
             let media = iced::Subscription::batch([
                 media::subscription(),
                 // Iced changes the hovered slider without a pointer release for these inputs.
@@ -2271,7 +2274,7 @@ fn main() -> iced::Result {
                     iced::Subscription::none()
                 },
             ]);
-            #[cfg(not(target_os = "linux"))]
+            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
             let media = iced::Subscription::none();
             iced::Subscription::batch([
                 meter,
