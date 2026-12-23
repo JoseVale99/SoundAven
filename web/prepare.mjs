@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
 
@@ -47,3 +48,30 @@ await writeFile(
   "src/palettes.generated.ts",
   "export default " + JSON.stringify(themes) + ";\n",
 );
+
+// Only the public-facing count goes into the bundle. GitHub CLI is optional.
+const snapshot = "src/stars.generated.ts";
+try {
+  const count = execFileSync(
+    "gh",
+    [
+      "repo",
+      "view",
+      "JoseVale99/SoundAven",
+      "--json",
+      "stargazerCount",
+      "--jq",
+      ".stargazerCount",
+    ],
+    { encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] },
+  ).trim();
+  if (!/^\d+$/.test(count)) throw Error("Invalid star count");
+  await writeFile(snapshot, "export default " + count + ";\n");
+} catch {
+  // Preserve a previously verified count during offline builds.
+  await writeFile(snapshot, "export default undefined;\n", {
+    flag: "wx",
+  }).catch((error) => {
+    if (error.code !== "EEXIST") throw error;
+  });
+}

@@ -1,3 +1,4 @@
+import buildStars from "./stars.generated";
 import { t } from "./preferences";
 const repo = "JoseVale99/SoundAven";
 const releases = `https://github.com/${repo}/releases`;
@@ -7,7 +8,7 @@ const endpoint = repository + "/releases/latest";
 export async function setupStars() {
   const link = document.querySelector<HTMLAnchorElement>("#stars")!;
   const counter = link.querySelector("b")!;
-  let stars: number | undefined;
+  let stars: number | undefined = buildStars;
   function renderStars() {
     if (stars === undefined) return;
     const lang = document.documentElement.lang;
@@ -23,6 +24,7 @@ export async function setupStars() {
     link.setAttribute("aria-label", link.title);
   }
   document.addEventListener("soundaven-language", renderStars);
+  renderStars();
   const key = "soundaven.stars";
   try {
     const cached = JSON.parse(localStorage.getItem(key) || "null");
