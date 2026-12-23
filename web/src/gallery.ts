@@ -9,6 +9,15 @@ const range = document.querySelector<HTMLInputElement>("#palette")!;
 const prev = document.querySelector<HTMLButtonElement>("#prev")!;
 const next = document.querySelector<HTMLButtonElement>("#next")!;
 const label = document.querySelector<HTMLElement>("#palette-label")!;
+const fan = document.querySelectorAll<HTMLElement>(".theme-fan i");
+function updateFan(selected: number) {
+  fan.forEach((card, i) => {
+    const palette = palettes[(selected + fan.length - 1 - i) % palettes.length];
+    card.style.setProperty("--tone", palette.accent);
+    card.style.setProperty("--base", palette.bg);
+  });
+}
+updateFan(0);
 let chosen = 0;
 let index = 0;
 range.max = String(palettes.length - 1);
@@ -114,6 +123,7 @@ dialog.onclose = () => {
 };
 document.querySelector<HTMLButtonElement>("#apply")!.onclick = () => {
   chosen = index;
+  updateFan(chosen);
   dialog.close();
 };
 prev.onclick = () => select(index - 1, -1);

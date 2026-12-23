@@ -520,18 +520,60 @@ form button {
 }
 #explore {
   display: flex;
-  margin: 20px auto 0;
+  margin: 18px auto 0;
+  padding: 12px 17px;
+  gap: 14px;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  border-radius: 12px;
 }
-#explore i {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: linear-gradient(
-    120deg,
-    #ff6633 35%,
-    #a19aff 35% 65%,
-    #44e0c7 65%
-  );
+#explore:hover {
+  background: var(--surface);
+  transform: none;
+}
+#explore svg {
+  width: 16px;
+  height: 16px;
+  margin-left: 6px;
+}
+.theme-fan {
+  display: flex;
+  align-items: center;
+  padding: 0 3px 0 10px;
+}
+.theme-fan i {
+  width: 17px;
+  height: 22px;
+  margin-left: -7px;
+  border-radius: 4px;
+  transform-origin: bottom center;
+  background: linear-gradient(115deg, var(--base) 54%, var(--tone) 55%);
+  box-shadow: 0 0 0 1.5px var(--paper);
+}
+.theme-fan i:first-child {
+  transform: rotate(-18deg);
+}
+.theme-fan i:last-child {
+  transform: rotate(18deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .theme-fan i,
+  #explore svg {
+    transition: transform 0.25s ease-out;
+  }
+  #explore:hover i:first-child {
+    transform: rotate(-32deg);
+  }
+  #explore:hover i:last-child {
+    transform: rotate(32deg);
+  }
+  #explore:hover svg {
+    transform: translate(2px, -2px);
+  }
 }
 #gallery {
   width: min(94vw, max(360px, 140dvh - 340px), 910px);
