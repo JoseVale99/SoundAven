@@ -39,7 +39,7 @@
       <nav>
         <a href="#producto" data-en="Equalizer">Ecualizador</a
         ><a href="#funciones" data-en="Features">Funciones</a
-        ><a href="#faq" data-en="FAQ">Preguntas frecuentes</a>
+        ><a href="#guia" data-en="Quick start">Guía rápida</a><a href="#faq" data-en="FAQ">Preguntas frecuentes</a>
       </nav>
       <div class="tools">
         <a
@@ -191,6 +191,38 @@
               acento.</span
             >
           </article>
+        </div>
+      </section>
+      <section id="guia" aria-labelledby="guide-title">
+        <h2 id="guide-title" data-en="Make it sound like you.">Haz que suene a tu manera.</h2>
+        <p class="section-intro" data-en="Four simple steps to get started with SoundAven. Explore the visual guide at your own pace.">Cuatro pasos para empezar con SoundAven. Explora la guía visual a tu ritmo.</p>
+        <div class="quick-guide" data-guide>
+          <div class="guide-steps" role="group" aria-label="Guía rápida">
+            <button type="button" aria-pressed="true"><span>1</span><strong data-en="Choose your output">Elige tu salida</strong></button>
+            <button type="button" aria-pressed="false"><span>2</span><strong data-en="Shape the sound">Ajusta el sonido</strong></button>
+            <button type="button" aria-pressed="false"><span>3</span><strong data-en="Compare with bypass">Compara con bypass</strong></button>
+            <button type="button" aria-pressed="false"><span>4</span><strong data-en="Save your profile">Guarda tu perfil</strong></button>
+          </div>
+          <div class="guide-preview">
+            <div class="guide-screen" data-step="0">
+              <div class="guide-screen-header"><span class="guide-brand"><svg><use href="#mark"/></svg>SoundAven</span><span class="guide-status"><i></i><span data-en="Interface preview">Vista de la interfaz</span></span></div>
+              <div class="guide-overview">
+                <canvas id="guide-mixer" width="1600" height="1120" aria-hidden="true"></canvas>
+                <div class="guide-highlight" aria-hidden="true"></div>
+              </div>
+              <div class="guide-zoom">
+                <span data-en="Control in focus">Control destacado</span>
+                <canvas id="guide-detail" width="780" height="260" aria-hidden="true"></canvas>
+              </div>
+            </div>
+            <div class="guide-copy" aria-live="polite">
+              <p data-guide-copy data-en="Lower the volume, open SoundAven and select your speakers or headphones. On Linux, compatible players connect automatically; check that the spectrum is moving.">Baja el volumen, abre SoundAven y selecciona tus altavoces o audífonos. En Linux, los reproductores compatibles se conectan automáticamente; comprueba que el espectro se mueva.</p>
+              <p data-guide-copy hidden data-en="Choose a preset or adjust the 10, 15 or 31 bands and effects. Reduce the preamp if the saturation indicator appears repeatedly.">Elige un perfil o ajusta las 10, 15 o 31 bandas y los efectos. Baja la preamplificación si aparece repetidamente el indicador de saturación.</p>
+              <p data-guide-copy hidden data-en="Use Bypass to compare the original sound with your settings without disconnecting the virtual device.">Usa Bypass para comparar el sonido original con tus ajustes sin desconectar el dispositivo virtual.</p>
+              <p data-guide-copy hidden data-en="Save a custom profile and assign it to an output. Remember your session to restore your settings on the next launch.">Guarda un perfil propio y asígnalo a una salida. Recuerda la sesión para recuperar tus ajustes al abrir la aplicación.</p>
+            </div>
+            <small class="guide-note" data-en="Interactive interface illustration, no audio is played in your browser.">Ilustración interactiva de la interfaz, no reproduce audio en el navegador.</small>
+          </div>
         </div>
       </section>
       <section id="faq">

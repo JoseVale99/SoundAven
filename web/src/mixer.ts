@@ -3,7 +3,7 @@ import palettes from "./palettes.generated";
 import { mixColors } from "./palette";
 
 export const preview = document.querySelector<HTMLCanvasElement>("#preview")!;
-const ctx = preview.getContext("2d")!;
+let ctx = preview.getContext("2d")!;
 // Keep the desktop coordinates while sizing the buffer to the displayed pixels.
 let spectrum: CanvasGradient;
 export function resizeMixer(width: number, time: number) {
@@ -25,12 +25,32 @@ export function setPalette(index: number) {
   rail = mix(24);
   border = mix(13);
   preview.parentElement!.style.setProperty("--accent-color", accent);
-  spectrum = ctx.createLinearGradient(34, 0, 966, 0);
-  spectrum.addColorStop(0, index ? accent : "#ff9047");
-  spectrum.addColorStop(0.45, accent);
-  spectrum.addColorStop(0.75, index ? accent : "#ff5021");
-  spectrum.addColorStop(1, index ? accent : "#ff9047");
+  spectrum = spectrumGradient(index);
   drawMixer(lastTime);
+}
+function spectrumGradient(index: number) {
+  const gradient = ctx.createLinearGradient(34, 0, 966, 0);
+  gradient.addColorStop(0, index ? accent : "#ff9047");
+  gradient.addColorStop(0.45, accent);
+  gradient.addColorStop(0.75, index ? accent : "#ff5021");
+  gradient.addColorStop(1, index ? accent : "#ff9047");
+  return gradient;
+}
+
+// Render the same localized interface at native resolution for the guide,
+// independently from the size of the live illustration on a small screen.
+export function renderGuide(target: HTMLCanvasElement) {
+  const previousContext = ctx;
+  const previousSpectrum = spectrum;
+  try {
+    ctx = target.getContext("2d")!;
+    ctx.setTransform(target.width / 1000, 0, 0, target.height / 700, 0, 0);
+    spectrum = spectrumGradient(current);
+    drawMixer(lastTime, false);
+  } finally {
+    ctx = previousContext;
+    spectrum = previousSpectrum;
+  }
 }
 let current = 0;
 let { accent, text, bg } = palettes[0];
@@ -115,7 +135,7 @@ const frequencies = [
   "16k",
 ];
 
-export function drawMixer(time: number) {
+export function drawMixer(time: number, live = true) {
   box(0, 0, 1000, 700, bg, 0);
   label("×     −     □", 25, 32, 17);
   box(116, 20, 1, 24, rail);
@@ -240,22 +260,23 @@ export function drawMixer(time: number) {
     12,
     text + "bf",
   );
-  drawSpectrum(time);
+  drawSpectrum(time, live);
+  if (live) document.dispatchEvent(new Event("soundaven-mixer-drawn"));
 }
 
 // Only repaint the analyzer, timeline and meters while the preview is on screen.
-export function drawSpectrum(time: number) {
+export function drawSpectrum(time: number, live = true) {
   const beat = Math.pow((1 + Math.cos(time * 5.2)) / 2, 5);
-  preview.parentElement!.style.setProperty(
+  if (live) preview.parentElement!.style.setProperty(
     "--pulse",
     String(0.92 + beat * 0.32),
   );
   ctx.fillStyle = surface;
   ctx.fillRect(30, 202, 940, 60);
   ctx.fillRect(490, 265, 441, 23);
-  lastTime = time;
+  if (live) lastTime = time;
   const elapsed = (start + time) % 225;
-  playhead.value = elapsed.toFixed(1);
+  if (live) playhead.value = elapsed.toFixed(1);
   const seconds = String(Math.floor(elapsed % 60)).padStart(2, "0");
   label(`${Math.floor(elapsed / 60)}:${seconds}`, 545, 277, 12, text, "right");
   box(555, 275, 366, 4, rail, 2);
