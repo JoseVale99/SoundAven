@@ -32,6 +32,8 @@ enum CloseChoice {
 use iced::widget::column;
 mod audio;
 mod look;
+#[cfg(target_os = "linux")]
+mod media;
 mod routing;
 mod service;
 mod spectrum;
@@ -46,6 +48,12 @@ use timbryx_dsp::Settings;
 type Worker = (audio::Controls, thread::JoinHandle<Result<(), String>>);
 #[derive(Default)]
 struct App {
+    #[cfg(target_os = "linux")]
+    player: Option<Arc<media::Player>>,
+    #[cfg(target_os = "linux")]
+    media_generation: u64,
+    #[cfg(target_os = "linux")]
+    scrub: Option<f64>,
     tray_ready: bool,
     updates: Option<tray::Updates>,
     minimized: bool,
@@ -139,6 +147,16 @@ const PROFILE_SEARCH_ID: &str = "soundaven-profile-search";
 
 #[derive(Debug, Clone)]
 enum Msg {
+    #[cfg(target_os = "linux")]
+    Media(Option<Arc<media::Player>>),
+    #[cfg(target_os = "linux")]
+    MediaAction(media::Action),
+    #[cfg(target_os = "linux")]
+    MediaClock,
+    #[cfg(target_os = "linux")]
+    Scrub(u64, f64),
+    #[cfg(target_os = "linux")]
+    Seek(u64),
     Tray(tray::Event),
     Focused(window::Id),
     Resized(f32),
@@ -259,6 +277,22 @@ impl Drop for App {
     }
 }
 impl App {
+    #[cfg(target_os = "linux")]
+    fn media_view(&self) -> Option<Element<'_, Msg>> {
+        self.player.as_ref().map(|p| {
+            p.view(
+                self.look.es,
+                self.palette().primary,
+                self.scrub,
+                self.media_generation,
+            )
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    fn media_view(&self) -> Option<Element<'_, Msg>> {
+        None
+    }
+
     fn new() -> Self {
         let mut a = Self::default();
         a.look = Look::load();
@@ -445,6 +479,20 @@ impl App {
         }
         match m {
             Msg::Window(_) | Msg::Tray(_) | Msg::Focused(_) | Msg::CloseChoice(_) => {}
+            #[cfg(target_os = "linux")]
+            Msg::Media(player) => {
+                self.media_generation = self.media_generation.wrapping_add(1);
+                self.scrub = None;
+                self.player = player;
+            }
+            #[cfg(target_os = "linux")]
+            Msg::Scrub(generation, seconds) if generation == self.media_generation => {
+                self.scrub = Some(seconds)
+            }
+            #[cfg(target_os = "linux")]
+            Msg::Scrub(..) | Msg::Seek(_) => {}
+            #[cfg(target_os = "linux")]
+            Msg::MediaAction(_) | Msg::MediaClock => {}
             Msg::Resized(height) => self.height = height,
             Msg::Name(v) => self.name = v.chars().take(48).collect(),
             Msg::Menu(open) => self.menu_open = open,
@@ -935,7 +983,12 @@ impl App {
         if let Msg::CloseChoice(choice) = m {
             return self.decide_close(choice);
         }
+        #[cfg(target_os = "linux")]
+        let media_update = matches!(&m, Msg::Media(_));
+        #[cfg(not(target_os = "linux"))]
+        let media_update = false;
         if self.pending_close.is_some()
+            && !media_update
             && !matches!(
                 m,
                 Msg::Tick
@@ -951,6 +1004,20 @@ impl App {
         let before = self.tray_state();
         let had_worker = self.worker.is_some();
         match m {
+            #[cfg(target_os = "linux")]
+            Msg::Seek(generation) if generation == self.media_generation => {
+                if let (Some(player), Some(seconds)) = (&self.player, self.scrub.take()) {
+                    return player.seek(seconds);
+                }
+            }
+            #[cfg(target_os = "linux")]
+            Msg::MediaAction(action) => {
+                return self
+                    .player
+                    .as_ref()
+                    .map(|p| p.command(action))
+                    .unwrap_or_default();
+            }
             Msg::OpenProfilePicker if !self.profile_dialog && self.draft.is_none() => {
                 self.update(Msg::OpenProfilePicker);
                 return iced::widget::operation::focus(PROFILE_SEARCH_ID);
@@ -1429,6 +1496,13 @@ impl App {
                         let bg = look::hex(colors[0]).unwrap();
                         let accent = look::hex(colors[2]).unwrap();
                         let fg = look::hex(colors[1]).unwrap();
+                        if self.all_themes {
+                            cards = cards.push(
+                                palette_tile(name, bg, fg, accent, selected)
+                                    .on_press(Msg::Style(i)),
+                            );
+                            continue;
+                        }
                         cards = cards.push(
                             button(
                                 column![
@@ -1833,7 +1907,7 @@ impl App {
                 column![
                     row![
                         text(t("SPECTRUM", "ESPECTRO")).size(12).width(Fill),
-                        (self.effects_active() && self.limit_seen.is_some() && self.levels.signal_seen.is_some()).then(|| {
+                        row![(self.effects_active() && self.limit_seen.is_some() && self.levels.signal_seen.is_some()).then(|| {
                             tooltip(
                                 text(t("Limiter active", "Limitador activo")).size(12)
                                     .style(|theme: &Theme| iced::widget::text::Style {
@@ -1845,7 +1919,7 @@ impl App {
                                 )).size(12),
                                 tooltip::Position::Bottom,
                             ).style(container::rounded_box)
-                        }),
+                        })].width(118),
                         text(if active && self.levels.signal_seen.is_some() {
                             format!(
                                 "RMS   {:.1}    /    Peak   {:.1} dBFS",
@@ -1857,9 +1931,10 @@ impl App {
                         } else {
                             t("Engine off", "Motor apagado").into()
                         })
-                        .size(13)
+                        .size(13).width(225).align_x(iced::Right)
                     ].spacing(10).align_y(Center),
-                    bars
+                    bars,
+                    self.media_view()
                 ]
                 .spacing(4)
             )
@@ -1990,6 +2065,61 @@ impl App {
         .into()
     }
 }
+// Keep the full gallery cheap to scroll on the CPU renderer. Only featured
+// themes and the editor need a miniature mixer and its own canvas.
+fn palette_tile(
+    name: &'static str,
+    bg: iced::Color,
+    fg: iced::Color,
+    accent: iced::Color,
+    selected: bool,
+) -> Button<'static, Msg> {
+    let sample = container(
+        row![
+            text("Aa").size(19).color(fg),
+            text("●").size(14).color(accent)
+        ]
+        .spacing(8)
+        .align_y(Center),
+    )
+    .center_x(68)
+    .center_y(44)
+    .style(move |_| container::Style {
+        background: Some(bg.into()),
+        border: iced::Border::default()
+            .rounded(8)
+            .width(1.)
+            .color(fg.scale_alpha(0.2)),
+        ..Default::default()
+    });
+    button(
+        row![
+            sample,
+            text(name).size(15),
+            Space::new().width(Fill),
+            selected.then(|| text("✓"))
+        ]
+        .align_y(Center)
+        .spacing(12),
+    )
+    .padding(8)
+    .width(Fill)
+    .style(move |theme, status| {
+        if selected || status != button::Status::Active {
+            let mut style = soft(theme, status);
+            if selected {
+                style.border = style.border.width(1.).color(theme.palette().primary);
+            }
+            style
+        } else {
+            button::Style {
+                text_color: theme.palette().text,
+                ..Default::default()
+            }
+        }
+    })
+}
+
 // A compact miniature of the mixer, not a second running spectrum.
 fn theme_preview<'a>(colors: &[&str; 3]) -> Element<'a, Msg> {
     let bg = look::hex(colors[0]).unwrap_or(iced::Color::BLACK);
@@ -2111,8 +2241,41 @@ fn main() -> iced::Result {
             } else {
                 iced::Subscription::none()
             };
+            #[cfg(target_os = "linux")]
+            let media = iced::Subscription::batch([
+                media::subscription(),
+                // Iced changes the hovered slider without a pointer release for these inputs.
+                iced::event::listen_with(|event, status, _| {
+                    use iced::Event::{Keyboard, Mouse};
+                    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+                    (status == iced::event::Status::Captured
+                        && matches!(
+                            event,
+                            Mouse(iced::mouse::Event::WheelScrolled { .. })
+                                | Keyboard(KeyPressed {
+                                    key: Key::Named(Named::ArrowUp | Named::ArrowDown),
+                                    ..
+                                })
+                        ))
+                    .then_some(())
+                })
+                .with(app.media_generation)
+                .map(|(generation, ())| Msg::Seek(generation)),
+                // Audio ticks already refresh the timeline while the engine is running.
+                if app.worker.is_none()
+                    && app.showing_meter()
+                    && app.player.as_ref().is_some_and(|p| p.advancing())
+                {
+                    iced::time::every(Duration::from_millis(500)).map(|_| Msg::MediaClock)
+                } else {
+                    iced::Subscription::none()
+                },
+            ]);
+            #[cfg(not(target_os = "linux"))]
+            let media = iced::Subscription::none();
             iced::Subscription::batch([
                 meter,
+                media,
                 window::events().filter_map(|(id, event)| match event {
                     window::Event::Resized(size) => Some(Msg::Resized(size.height)),
                     window::Event::Focused => Some(Msg::Focused(id)),
@@ -2457,6 +2620,10 @@ mod tests {
             assert!(status.success());
             return;
         }
+        let first_launch = App::new();
+        assert_eq!(first_launch.theme().palette().primary, brand::orange());
+        drop(first_launch);
+
         let mut a = App::default();
         a.bank = profiles::read().unwrap();
         assert_eq!(a.bank.len(), 12);
@@ -2549,7 +2716,9 @@ mod tests {
         a.update(Msg::Apply);
         assert!(a.draft.is_none());
         assert!(a.look.manual);
-        assert_eq!(Look::load(), a.look);
+        let reopened = App::new();
+        assert_ne!(reopened.theme().palette().primary, brand::orange());
+        assert_eq!(reopened.look, a.look);
         a.update(Msg::Open);
         a.update(Msg::Style(2));
         a.update(Msg::Cancel);

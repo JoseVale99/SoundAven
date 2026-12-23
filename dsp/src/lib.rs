@@ -186,6 +186,37 @@ impl Room {
     }
 }
 
+// Stereo-linked peak hold at 48 kHz. The absolute peaks of a 20 Hz tone are
+// 25 ms apart. Releasing between them would reshape every cycle into a clipped wave.
+struct PeakLimiter {
+    gain: f64,
+    hold: usize,
+}
+impl Default for PeakLimiter {
+    fn default() -> Self {
+        Self { gain: 1., hold: 0 }
+    }
+}
+impl PeakLimiter {
+    fn update(&mut self, peak: f64) -> f64 {
+        const HOLD: usize = 1440; // 30 ms
+        const RELEASE: f64 = 1.00012; // about 1 dB per 20 ms
+        if self.hold > 0 {
+            self.hold -= 1;
+        } else if self.gain < 1. {
+            self.gain = (self.gain * RELEASE).min(1.);
+        }
+        if peak * self.gain > 1. {
+            self.gain = 1. / peak;
+            self.hold = HOLD;
+        } else if self.gain < 1. && peak * self.gain >= 0.9999 {
+            // Allow for slightly different sample alignment at consecutive peaks.
+            self.hold = HOLD;
+        }
+        self.gain
+    }
+}
+
 pub struct Engine {
     previous_len: usize,
     previous: [Bell; 34],
@@ -197,6 +228,7 @@ pub struct Engine {
     pos: usize,
     env: f64,
     dynamic_gain: f64,
+    limiter: PeakLimiter,
     room: Room,
     level: f64,
     mix: f64,
@@ -215,6 +247,7 @@ impl Default for Engine {
             pos: 0,
             env: 0.,
             dynamic_gain: 1.,
+            limiter: PeakLimiter::default(),
             room: Room::default(),
             level: 1.,
             mix: 0.,
@@ -324,7 +357,7 @@ impl Engine {
             for i in 0..2 {
                 y[i] = dry[i] + self.mix * (y[i] - dry[i]);
             }
-            let scale = 1. / y[0].abs().max(y[1].abs()).max(1.);
+            let scale = self.limiter.update(y[0].abs().max(y[1].abs()));
             limited |= scale < 1.;
             *frame = y.map(|x| (x * scale) as f32)
         }
@@ -341,8 +374,54 @@ mod tests {
         assert!(!engine.process(&mut [[1., -0.5], [-0.7, 1.]]));
         let mut frames = [[-2., 0.5], [0.2, -0.6]];
         assert!(engine.process(&mut frames));
-        assert_eq!(frames, [[-1., 0.25], [0.2, -0.6]]);
-        assert!(!engine.process(&mut frames));
+        assert_eq!(frames, [[-1., 0.25], [0.1, -0.3]]);
+        let mut quiet = vec![[0.5, -0.25]; 12000];
+        assert!(engine.process(&mut quiet));
+        assert_eq!(quiet[0], [0.25, -0.125]);
+        assert!(
+            quiet
+                .windows(2)
+                .all(|pair| (0.0..0.0001).contains(&(pair[1][0] - pair[0][0])))
+        );
+        assert_eq!(quiet.last(), Some(&[0.5, -0.25]));
+        assert!(!engine.process(&mut quiet));
+    }
+    #[test]
+    fn boosted_bass_preserves_the_waveform_across_buffers() {
+        // Measure the residual after removing the fundamental over whole cycles.
+        for hz in [20., 31., 62., 85., 125.] {
+            let mut engine = Engine::default();
+            let mut settings = Settings::default();
+            settings.gain[..3].fill(9);
+            settings.fx[4] = 100;
+            engine.configure(settings);
+            let phase = std::f64::consts::TAU * hz / 48000.;
+            let mut frames: Vec<_> = (0..96000)
+                .map(|i| {
+                    let x = (0.7 * (phase * i as f64).sin()) as f32;
+                    [x, -0.5 * x]
+                })
+                .collect();
+            for block in frames.chunks_mut(127) {
+                engine.process(block);
+            }
+            let mut energy = 0.;
+            let mut sine = 0.;
+            let mut cosine = 0.;
+            for (i, &[left, right]) in frames[48000..].iter().enumerate() {
+                assert!(left.abs() <= 1. && right == -0.5 * left);
+                let x = f64::from(left);
+                let (s, c) = (phase * i as f64).sin_cos();
+                energy += x * x;
+                sine += x * s;
+                cosine += x * c;
+            }
+            let fundamental = (sine * sine + cosine * cosine) / 24000.;
+            let residual = (energy / fundamental - 1.).max(0.).sqrt();
+            eprintln!("{hz} Hz: {:.5}% residual", residual * 100.);
+            assert!(fundamental > 12000.);
+            assert!(residual < 0.001);
+        }
     }
     #[test]
     fn unity() {

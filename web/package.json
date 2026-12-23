@@ -1,0 +1,17 @@
+{
+  "name": "soundaven-web",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node prepare.mjs && vite",
+    "build": "node prepare.mjs && tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --skipLibCheck src/main.ts && vite build --base=./",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@fontsource-variable/ibm-plex-sans": "^5.3.1",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5"
+  }
+}

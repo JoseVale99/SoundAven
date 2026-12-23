@@ -1,5 +1,7 @@
 # SoundAven
 
+[Licencia MIT](LICENSE) · [English](README.md)
+
 > SoundAven se llamaba Timbryx. Los identificadores de ejecutable, servicio y nodo de audio conservan `timbryx` para mantener los perfiles y rutas.
 
 ![Logo SoundAven](assets/timbryx.svg)
@@ -18,6 +20,12 @@ Ejecuta `cargo run --release --locked`. Baja el volumen. SoundAven enciende el m
 
 Comprueba que aparezca **Procesando audio** y que el espectro se mueva. Si indica **Esperando audio**, selecciona SoundAven en la salida del reproductor. Mantén la reproducción del propio SoundAven en la salida física. Desmarca Bypass para escuchar los ajustes.
 
+## En reproducción (Linux/MPRIS)
+
+Debajo del espectro se muestran el título y el artista que comparte un reproductor del escritorio mediante MPRIS. Si el reproductor informa de la posición y la duración, una barra muestra el avance de la pista. Haz clic o arrastra la barra para adelantar o retroceder si el reproductor lo permite. En caso contrario, la barra solo indica el progreso. Pasa el cursor sobre el título para leer el texto completo. Los botones permiten retroceder, reproducir, pausar o avanzar según las funciones del reproductor. Una pista en reproducción tiene prioridad sobre una en pausa. La información procede del escritorio y puede corresponder a otra salida de audio.
+
+SoundAven escucha cambios en el bus de sesión. No identifica canciones a partir del audio, descarga portadas ni guarda el historial. Si ningún reproductor compatible comparte un título, se oculta el minirreproductor.
+
 ## Perfiles portátiles y por dispositivo
 
 Importa y exporta perfiles JSON de SoundAven desde el selector de perfiles. Se validan los ajustes y se genera otro nombre si ya existe; el perfil importado no altera el audio hasta seleccionarlo. Selecciona un perfil guardado y pulsa **Usar perfil en esta salida** para recuperarlo automáticamente al conectar el dispositivo. La sesión recordada tiene prioridad al abrir la app. Pausar o reactivar el motor en la misma salida física conserva el ecualizador actual. Los perfiles automáticos solo se aplican al cambiar realmente de salida y los cambios sin guardar tienen prioridad. Elige cualquier salida disponible con el motor activo o usa Auto para volver a la selección automática. Si el limitador reduce picos, aparece un aviso; baja la preamplificación si persiste.
@@ -32,7 +40,7 @@ La detección usa nombre, descripción y tipo publicados por PipeWire. Algunos d
 
 ## Personalización
 
-Configuración ofrece 34 temas con seis destacados, una galería completa y un editor separado para guardar tu propia paleta de fondo, texto y acento. Guarda los cambios o cancela la vista previa. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --release --locked -- --settings`.
+El tema predeterminado de SoundAven combina naranja y grafito. Configuración ofrece 35 temas con seis destacados, una galería completa y un editor separado para guardar tu propia paleta de fondo, texto y acento. Guarda los cambios o cancela la vista previa. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --release --locked -- --settings`.
 
 Haz clic derecho en una banda o pulsa el porcentaje de un efecto para llevarlo a cero. La casilla de efecto recupera su última intensidad durante la sesión. **Recordar al iniciar** escribe los ajustes que se recuperan al abrir SoundAven en $XDG_CONFIG_HOME/timbryx/profile-v1.json (por defecto ~/.config/timbryx). **Deshacer cambios** vuelve a los últimos ajustes seleccionados o guardados.
 

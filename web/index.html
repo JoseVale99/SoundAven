@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <script>
+      try {
+        const saved = localStorage.getItem("soundaven.theme");
+        document.documentElement.dataset.theme =
+          saved ||
+          (matchMedia("(prefers-color-scheme: dark)").matches
+            ? "dark"
+            : "light");
+      } catch {}
+    </script>
+    <link rel="icon" href="./soundaven.svg" />
+    <title>SoundAven | Ecualizador para Linux</title>
+    <meta
+      name="description"
+      content="Personaliza el sonido de Linux con hasta 31 bandas, perfiles por dispositivo y procesamiento nativo en PipeWire."
+    />
+    <link rel="stylesheet" href="./src/style.css" />
+    <script type="module" src="./src/main.ts"></script>
+  </head>
+  <body id="inicio">
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="down" viewBox="0 0 24 24">
+        <path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5" />
+      </symbol>
+      <symbol id="mark" viewBox="10 10 76 76">
+        <path stroke-width="8" d="M15 46H27L37 26L53 69L66 36L72 46H81" />
+      </symbol>
+    </svg>
+    <header>
+      <a class="brand" href="#inicio"
+        ><svg><use href="#mark" /></svg>SoundAven</a
+      >
+      <nav>
+        <a href="#producto" data-en="Equalizer">Ecualizador</a
+        ><a href="#funciones" data-en="Features">Funciones</a
+        ><a href="#faq" data-en="FAQ">Preguntas frecuentes</a>
+      </nav>
+      <div class="tools">
+        <a
+          id="stars"
+          href="https://github.com/JoseVale99/SoundAven"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="GitHub"
+        >
+          <span>GitHub</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="m12 2 3.1 6.4 7 1-5.05 4.95 1.2 7L12 18l-6.25 3.35 1.2-7L1.9 9.4l7-1Z"
+            />
+          </svg>
+          <b></b>
+        </a>
+        <button id="language" lang="en">EN</button>
+        <button id="theme">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="moon" d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10Z" />
+            <g class="sun">
+              <circle cx="12" cy="12" r="4" />
+              <path
+                d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+              />
+            </g>
+          </svg>
+        </button>
+        <button data-open>
+          <span data-en="Download">Descargar</span>
+          <svg><use href="#down" /></svg>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <h1>
+          <span data-en="Your sound,">Tu sonido,</span>
+          <span class="highlight"
+            ><span data-en="your way.">a tu manera.</span
+            ><svg
+              viewBox="0 0 360 28"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+            >
+              <path
+                pathLength="1"
+                d="M3 19 Q73 8 135 13 C148 14 150 9 154 9 S160 20 164 20 S170 3 175 3 S182 25 187 25 S194 7 199 7 S205 18 210 18 S218 12 226 12 Q301 9 357 17"
+              /></svg
+          ></span>
+        </h1>
+        <p
+          data-en="A native Linux equalizer with up to 31 bands and profiles for each device. Powered by PipeWire."
+        >
+          Ecualizador nativo para Linux con hasta 31 bandas y perfiles para cada
+          dispositivo. Impulsado por PipeWire.
+        </p>
+        <button class="cta" data-open>
+          <svg><use href="#down" /></svg><span>Descargas para Linux</span>
+        </button>
+        <small id="platform">Linux x86_64</small>
+        <div class="visual" aria-hidden="true">
+          <canvas></canvas>
+          <div class="scale">
+            <span>20 Hz</span><span>50</span><span>100</span><span>200</span
+            ><span>500</span><span>1k</span><span>2k</span><span>5k</span
+            ><span>10k</span><span>20 kHz</span>
+          </div>
+        </div>
+        <div class="controls">
+          <button id="motion" aria-label="Pausar animación"></button>
+          <div role="group" aria-label="Perfiles de la animación" id="profiles">
+            <button aria-pressed="true">Natural</button
+            ><button data-en="Bass">Graves</button><button>Vocal</button
+            ><button data-en="Electronic">Electrónica</button>
+          </div>
+        </div>
+      </section>
+      <section id="producto" aria-labelledby="mixer-caption">
+        <figure>
+          <div id="stage">
+            <div class="mixer">
+              <canvas id="preview" width="10" height="7" role="img"></canvas>
+              <svg aria-hidden="true"><use href="#mark" /></svg>
+              <input
+                id="playhead"
+                type="range"
+                min="0"
+                max="224.9"
+                step="0.1"
+                value="83"
+                aria-label="Posición de la pista simulada"
+              />
+            </div>
+          </div>
+          <figcaption id="mixer-caption">
+            <span data-en="10, 15 or 31 bands">10, 15 o 31 bandas</span>
+            <span aria-hidden="true">·</span>
+            <span data-en="±12 dB per band">±12 dB por banda</span>
+          </figcaption>
+        </figure>
+        <button id="explore" aria-haspopup="dialog">
+          <span class="theme-fan" aria-hidden="true"
+            ><i></i><i></i><i></i
+          ></span>
+          <span data-en="Explore themes">Explorar temas</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 19 19 5M6 5h13v13" />
+          </svg>
+        </button>
+      </section>
+      <section id="funciones">
+        <h2 data-en="A profile for every output.">
+          Un perfil para cada salida.
+        </h2>
+        <div class="columns">
+          <article>
+            <b data-en="01 / Profiles">01 / Perfiles</b>
+            <h3 data-en="From speakers to headphones">
+              Del escritorio a los audífonos
+            </h3>
+            <span
+              data-en="Assign a profile to each output and recall it when you switch devices."
+              >Asigna un perfil a cada salida y recupéralo al cambiar de
+              dispositivo.</span
+            >
+          </article>
+          <article>
+            <b>02 / Audio</b>
+            <h3 data-en="Real-time control">Control en tiempo real</h3>
+            <span
+              data-en="Watch the processed spectrum and use Bypass to compare your settings with the original sound."
+              >Observa el espectro de la señal procesada y compara tus ajustes
+              con el sonido original usando Bypass.</span
+            >
+          </article>
+          <article>
+            <b data-en="03 / Appearance">03 / Apariencia</b>
+            <h3 data-en="35 themes and a custom palette">
+              35 temas y tu propia paleta
+            </h3>
+            <span
+              data-en="Choose a theme or mix your own background, text and accent colors."
+              >Elige un tema o combina tus colores de fondo, texto y
+              acento.</span
+            >
+          </article>
+        </div>
+      </section>
+      <section id="faq">
+        <h2 data-en="FAQ">Preguntas frecuentes</h2>
+        <details>
+          <summary data-en="What do I need to run SoundAven?">
+            ¿Qué necesito para usar SoundAven?
+          </summary>
+          <span
+            data-en="An x86‑64 Linux desktop with PipeWire, WirePlumber and pw-dump. Automatic player routing also requires pipewire-pulse and pactl."
+            >Un escritorio Linux x86‑64 con PipeWire, WirePlumber y pw-dump.
+            Para conectar reproductores automáticamente necesitas también
+            pipewire-pulse y pactl.</span
+          >
+        </details>
+        <details>
+          <summary data-en="Which file should I download?">
+            ¿Qué archivo debo descargar?
+          </summary>
+          <span
+            data-en="Choose DEB for Debian or Ubuntu and RPM for Fedora. To run the AppImage, allow execution in the file properties and open it."
+            >Usa DEB en Debian o Ubuntu y RPM en Fedora. Para usar AppImage,
+            activa el permiso de ejecución en las propiedades del archivo y
+            ábrelo.</span
+          >
+        </details>
+        <details>
+          <summary data-en="Is SoundAven available for Windows or macOS?">
+            ¿Hay versiones para Windows o macOS?
+          </summary>
+          <span data-en="SoundAven currently runs only on Linux with PipeWire."
+            >Por ahora, SoundAven solo funciona en Linux con PipeWire.</span
+          >
+        </details>
+      </section>
+    </main>
+    <footer>
+      <a href="#inicio">SoundAven ↑</a
+      ><button data-open data-en="Downloads">Descargas</button>
+    </footer>
+    <dialog aria-labelledby="title">
+      <form method="dialog"><button aria-label="Cerrar">×</button></form>
+      <h2 id="title" data-en="SoundAven for Linux">SoundAven para Linux</h2>
+      <p id="system"></p>
+      <p data-en="Linux x86‑64 · Requires PipeWire and WirePlumber.">
+        Linux x86‑64 · Requiere PipeWire y WirePlumber.
+      </p>
+      <div id="files" aria-live="polite">Buscando paquetes…</div>
+    </dialog>
+    <dialog id="gallery" aria-labelledby="gallery-title">
+      <form method="dialog">
+        <button aria-label="Cerrar">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M6 18L18 6" />
+          </svg>
+        </button>
+      </form>
+      <h2 id="gallery-title" data-en="SoundAven themes">Temas de SoundAven</h2>
+      <div id="slide"></div>
+      <div class="palette-strip">
+        <div id="swatches" aria-hidden="true"></div>
+        <input
+          type="range"
+          id="palette"
+          min="0"
+          step="1"
+          value="0"
+          aria-labelledby="gallery-title"
+        />
+      </div>
+      <div class="chooser">
+        <div class="theme-nav">
+          <button id="prev" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M20 12H4m7-7-7 7 7 7" />
+            </svg>
+          </button>
+          <button id="cycle" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 6v12M16 6v12" />
+              <path d="M7 5l11 7-11 7Z" />
+            </svg>
+          </button>
+          <button id="next" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 12h16m-7-7 7 7-7 7" />
+            </svg>
+          </button>
+        </div>
+        <div id="palette-label" aria-live="polite">
+          <strong></strong><small></small>
+        </div>
+        <button id="apply">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m4 12 5 5L20 6" /></svg
+          ><span data-en="Use in preview">Usar en la vista previa</span>
+        </button>
+      </div>
+    </dialog>
+  </body>
+</html>

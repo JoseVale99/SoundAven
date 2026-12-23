@@ -1,7 +1,7 @@
 use iced::{Color, Theme, widget::button};
 use serde::{Deserialize, Serialize};
-pub const STYLES: [(&str, [&str; 3]); 34] = [
-    ("Pulso", ["#101014", "#F7F4FA", "#FF4165"]),
+pub const STYLES: [(&str, [&str; 3]); 35] = [
+    ("SoundAven", ["#171614", "#FAF9F5", "#FF6633"]),
     ("Aurora", ["#08171C", "#E1FBF9", "#44E0C7"]),
     ("Índigo", ["#121327", "#F7F5FF", "#A19AFF"]),
     ("Atardecer", ["#231426", "#FFEDF1", "#FF9072"]),
@@ -35,6 +35,7 @@ pub const STYLES: [(&str, [&str; 3]); 34] = [
     ("Seda", ["#FFF1E8", "#402D30", "#9D3F62"]),
     ("Jade", ["#102622", "#EAF9F3", "#81DCC4"]),
     ("Marfil", ["#F4F0E8", "#3C3830", "#835A22"]),
+    ("Pulso", ["#101014", "#F7F4FA", "#FF4165"]),
 ];
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Look {
@@ -145,6 +146,13 @@ pub fn action(t: &Theme, s: button::Status) -> button::Style {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn default_matches_brand_and_preserves_pulso() {
+        let theme = Look::default().theme().unwrap();
+        assert_eq!(theme.palette().primary, crate::brand::orange());
+        assert_eq!(theme.palette().background, iced::color!(0x171614));
+        assert!(STYLES.contains(&("Pulso", ["#101014", "#F7F4FA", "#FF4165"])));
+    }
     #[test]
     fn presets() {
         for (_, colors) in STYLES {

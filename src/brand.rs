@@ -12,8 +12,12 @@ const POINTS: [(f32, f32); 7] = [
     (72., 46.),
     (81., 46.),
 ];
-const BG: [u8; 3] = [28, 32, 42];
-const FG: [u8; 3] = [167, 184, 247];
+const BG: [u8; 3] = [23, 22, 20];
+const FG: [u8; 3] = [255, 102, 51];
+
+pub fn orange() -> iced::Color {
+    iced::Color::from_rgb8(FG[0], FG[1], FG[2])
+}
 
 pub struct Mark;
 impl canvas::Program<Msg> for Mark {
@@ -44,7 +48,7 @@ impl canvas::Program<Msg> for Mark {
             &path,
             Stroke::default()
                 .with_width(8. * scale)
-                .with_color(iced::Color::from_rgb8(FG[0], FG[1], FG[2]))
+                .with_color(orange())
                 .with_line_cap(LineCap::Round)
                 .with_line_join(LineJoin::Round),
         );

@@ -1,0 +1,5 @@
+node_modules/
+dist/
+public/downloads/
+src/palettes.generated.ts
+src/stars.generated.ts
