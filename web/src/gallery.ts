@@ -1,6 +1,7 @@
 import { t } from "./preferences";
 import { preview, setPalette } from "./mixer";
 import palettes from "./palettes.generated";
+import { webPalette } from "./palette";
 
 const dialog = document.querySelector<HTMLDialogElement>("#gallery")!;
 const slide = document.querySelector<HTMLElement>("#slide")!;
@@ -11,25 +12,29 @@ const next = document.querySelector<HTMLButtonElement>("#next")!;
 const label = document.querySelector<HTMLElement>("#palette-label")!;
 const fan = document.querySelectorAll<HTMLElement>(".theme-fan i");
 function updateThemePreview(selected: number) {
-  // Keep dark mode dark when previewing a light desktop palette.
   const palette = palettes[selected];
-  const [r, g, b] = [1, 3, 5].map((i) =>
-    parseInt(palette.bg.slice(i, i + 2), 16),
-  );
-  const dark = 0.299 * r + 0.587 * g + 0.114 * b < 128 ? palette : palettes[0];
   const style = document.documentElement.style;
-  style.setProperty("--app-bg", dark.bg);
-  style.setProperty("--app-text", dark.text);
-  style.setProperty("--app-accent", dark.accent);
+  style.setProperty("--app-wave-default", selected === 0 ? "1" : "0");
+  for (const mode of ["light", "dark"] as const) {
+    const active = webPalette(palette, mode === "dark", selected === 0);
+    style.setProperty(`--app-${mode}-bg`, active.bg);
+    style.setProperty(`--app-${mode}-text`, active.text);
+    style.setProperty(`--app-${mode}-accent`, active.accent);
+  }
   fan.forEach((card, i) => {
     const palette = palettes[(selected + fan.length - 1 - i) % palettes.length];
     card.style.setProperty("--tone", palette.accent);
     card.style.setProperty("--base", palette.bg);
   });
 }
-updateThemePreview(0);
 let chosen = 0;
+try {
+  const saved = Number(localStorage.getItem("soundaven.palette"));
+  if (Number.isInteger(saved) && saved >= 0 && saved < palettes.length) chosen = saved;
+} catch {}
+updateThemePreview(chosen);
 let index = 0;
+setPalette(chosen);
 range.max = String(palettes.length - 1);
 const strip = document.querySelector<HTMLElement>("#swatches")!;
 const rail = strip.parentElement!;
@@ -133,6 +138,7 @@ dialog.onclose = () => {
 };
 document.querySelector<HTMLButtonElement>("#apply")!.onclick = () => {
   chosen = index;
+  try { localStorage.setItem("soundaven.palette", String(chosen)); } catch {}
   updateThemePreview(chosen);
   dialog.close();
 };

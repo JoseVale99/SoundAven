@@ -7,7 +7,8 @@ let manualTheme = false;
 try {
   const saved = localStorage.getItem("soundaven.lang");
   if (saved) english = saved === "en";
-  manualTheme = !!localStorage.getItem("soundaven.theme");
+  const savedMode = localStorage.getItem("soundaven.theme");
+  manualTheme = savedMode === "dark" || savedMode === "light";
 } catch {
   /* Preferences still work when storage is blocked. */
 }

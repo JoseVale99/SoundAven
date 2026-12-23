@@ -1,5 +1,6 @@
 import { t } from "./preferences";
 import palettes from "./palettes.generated";
+import { mixColors } from "./palette";
 
 export const preview = document.querySelector<HTMLCanvasElement>("#preview")!;
 const ctx = preview.getContext("2d")!;
@@ -18,8 +19,7 @@ export function resizeMixer(width: number, time: number) {
 export function setPalette(index: number) {
   current = index;
   ({ accent, bg, text } = palettes[index]);
-  const mix = (weight: number) =>
-    `color-mix(in srgb, ${bg}, ${text} ${weight}%)`;
+  const mix = (weight: number) => mixColors(bg, text, weight / 100);
   surface = mix(5);
   control = mix(12);
   rail = mix(24);

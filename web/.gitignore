@@ -3,3 +3,4 @@ dist/
 public/downloads/
 src/palettes.generated.ts
 src/stars.generated.ts
+public/theme-init.js

@@ -43,9 +43,7 @@ button {
   padding: 13px 23px;
   color: var(--paper);
   background: var(--ink);
-  transition:
-    transform 0.2s,
-    background 0.2s;
+  transition: transform 0.2s;
 }
 button:hover {
   transform: translateY(-2px);
@@ -162,14 +160,14 @@ details {
   letter-spacing: -0.005em;
 }
 .cta {
-  color: white;
-  background: #cc4016;
+  color: var(--paper);
+  background: var(--orange);
   font-size: 16px;
   padding: 17px 28px;
-  box-shadow: 0 5px 12px #ee542120;
+  box-shadow: 0 5px 12px color-mix(in srgb, var(--orange) 14%, transparent);
 }
 .cta:hover {
-  background: #b83711;
+  background: var(--accent);
 }
 .cta svg {
   width: 22px;
@@ -187,6 +185,7 @@ small {
 .visual canvas {
   width: 100%;
   height: clamp(215px, 28vh, 390px);
+  height: clamp(215px, 28svh, 390px);
   display: block;
 }
 .scale {
@@ -198,7 +197,7 @@ small {
   content: "";
   display: block;
   height: 7px;
-  border-left: 1px solid #bab7ae;
+  border-left: 1px solid var(--detail);
   margin: 0 0 9px 50%;
 }
 .controls {
@@ -211,7 +210,7 @@ small {
   padding: 0;
   background: transparent;
   color: inherit;
-  border: 1px solid #cfcdc6;
+  border: 1px solid var(--line);
 }
 #motion:before {
   content: "";
@@ -510,17 +509,20 @@ form button {
   text-wrap: balance;
 }
 :root {
-  --surface: #eeede7;
-  --paper: #faf9f5;
-  --muted: #5d5c57;
-  --detail: #696863;
-  --accent: #ac390e;
+  --paper: var(--app-light-bg, #faf9f5);
+  --ink: var(--app-light-text, #1b1a18);
+  --orange: var(--app-light-accent, #cc4016);
+  --surface: color-mix(in srgb, var(--paper), var(--ink) 6%);
+  --line: color-mix(in srgb, var(--paper), var(--ink) 16%);
+  --muted: color-mix(in srgb, var(--paper), var(--ink) 77%);
+  --detail: color-mix(in srgb, var(--paper), var(--ink) 66%);
+  --accent: color-mix(in srgb, var(--orange), var(--ink) 22%);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: var(--app-bg, #171614);
-  --ink: var(--app-text, #faf9f5);
-  --orange: var(--app-accent, #ff6633);
+  --paper: var(--app-dark-bg, #171614);
+  --ink: var(--app-dark-text, #faf9f5);
+  --orange: var(--app-dark-accent, #ff6633);
   --surface: color-mix(in srgb, var(--paper), var(--ink) 6%);
   --line: color-mix(in srgb, var(--paper), var(--ink) 16%);
   --muted: color-mix(in srgb, var(--paper), var(--ink) 77%);
