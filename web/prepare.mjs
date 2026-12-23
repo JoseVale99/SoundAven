@@ -29,3 +29,21 @@ for (const line of manifest.trim().split("\n").filter(Boolean)) {
 }
 await writeFile(output + "/files.json", JSON.stringify(files));
 await writeFile(output + "/SHA256SUMS", manifest);
+
+// Publish the same named palettes as the desktop gallery.
+const rust = await readFile("../src/look.rs", "utf8");
+const styles = rust.match(
+  /pub const STYLES:[^=]*;\s*(\d+)\]\s*=\s*\[([\s\S]*?)\n\];/,
+);
+const themes = Array.from(
+  (styles?.[2] ?? "").matchAll(
+    /\(\s*"([^"]+)",\s*\[\s*"(#\w{6})",\s*"(#\w{6})",\s*"(#\w{6})"\s*\]\s*\)/g,
+  ),
+  ([, name, bg, text, accent]) => ({ name, bg, text, accent }),
+);
+if (!themes.length || themes.length !== Number(styles?.[1]))
+  throw Error("Incomplete theme gallery");
+await writeFile(
+  "src/palettes.generated.ts",
+  "export default " + JSON.stringify(themes) + ";\n",
+);

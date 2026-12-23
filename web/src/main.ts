@@ -1,5 +1,6 @@
 import { t } from "./preferences";
 import "./wave";
+import "./gallery";
 import { setupDownloads } from "./downloads";
 
 const ua = navigator.userAgent;

@@ -107,7 +107,8 @@ nav {
   text-align: center;
   padding: clamp(62px, 7vh, 110px) 0 80px;
 }
-h1, h2 {
+h1,
+h2 {
   font-weight: 550;
   letter-spacing: -0.045em;
   line-height: 1.06;
@@ -141,8 +142,12 @@ h1 .highlight {
     animation: trace-wave 850ms ease-out;
   }
   @keyframes trace-wave {
-    from { stroke-dashoffset: 1; }
-    to { stroke-dashoffset: 0; }
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
   }
 }
 p,
@@ -408,7 +413,7 @@ form button {
   width: 2.4%;
   height: auto;
   aspect-ratio: 1;
-  color: #ff6633;
+  color: var(--accent-color, #ff6633);
   transform: translateY(-50%) scaleY(var(--pulse, 1));
 }
 #files h3 {
@@ -492,4 +497,96 @@ form button {
 }
 #language {
   text-transform: uppercase;
+}
+#stage,
+#slide {
+  aspect-ratio: 10/7;
+}
+#playhead {
+  position: absolute;
+  top: 39.57%;
+  transform: translateY(-50%);
+  left: 55.5%;
+  width: 36.6%;
+  height: 24px;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.mixer:has(#playhead:focus-visible) {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 3px;
+}
+#explore,
+#apply {
+  display: flex;
+  margin: 20px auto 0;
+}
+#explore i,
+#palette-label i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: linear-gradient(
+    120deg,
+    #ff6633 35%,
+    #a19aff 35% 65%,
+    #44e0c7 65%
+  );
+}
+#gallery {
+  width: min(94vw, max(360px, 140dvh - 340px), 910px);
+  padding: clamp(16px, 3vw, 30px);
+}
+#gallery h2 {
+  font-size: clamp(21px, 3vw, 30px);
+  margin: 0 38px 20px 0;
+}
+#slide {
+  overflow: hidden;
+  touch-action: pan-y;
+}
+.chooser,
+#palette-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.chooser {
+  margin-top: 20px;
+  gap: clamp(12px, 3vw, 36px);
+}
+.chooser button {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  font-size: 22px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.palette-info {
+  width: min(58%, 380px);
+}
+#palette-label {
+  gap: 8px;
+}
+#palette-label small {
+  white-space: nowrap;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+#palette {
+  width: 100%;
+  display: block;
+  accent-color: var(--orange);
+  margin: 8px 0 0;
+  cursor: pointer;
+}
+#apply {
+  margin-top: 14px;
+}
+body:has(#gallery[open]) {
+  overflow: hidden;
 }

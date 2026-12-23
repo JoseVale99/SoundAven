@@ -1,3 +1,4 @@
 node_modules/
 dist/
 public/downloads/
+src/palettes.generated.ts

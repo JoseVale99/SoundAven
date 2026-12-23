@@ -60,9 +60,9 @@ cargo run --release --locked
 
 ### Now playing
 
-The spectrum header shows the title and artist shared by a desktop player over MPRIS. Hover over the title for the full text. Previous, play or pause, and next are available when the player supports them. An active player takes priority over paused players. The header follows the desktop session, so the track may come from a different output than the one being equalized.
+The mini player below the spectrum shows the title and artist shared by a desktop player over MPRIS. A progress bar appears when the player reports both position and duration. Click or drag the bar to seek when the player allows it. Otherwise, the bar is read-only. Hover over the title for the full text. Previous, play or pause, and next are available when the player supports them. An active player takes priority over paused players. The mini player follows the desktop session, so the track may come from a different output than the one being equalized.
 
-SoundAven listens for changes on the session bus. It does not identify tracks from audio, fetch artwork or save a listening history. Without a supported player sharing a title, the regular spectrum header stays visible.
+SoundAven listens for changes on the session bus. It does not identify tracks from audio, fetch artwork or save a listening history. Without a supported player sharing a title, the mini player stays hidden.
 
 ### Portable and automatic presets
 
@@ -110,7 +110,7 @@ Pass a PipeWire node name after --service to choose an output. The service reads
 
 ## Website
 
-The [website](web/) uses TypeScript, Vite and Canvas. It follows the browser language and system theme on first visit, then remembers the visitor's preferences.
+The [website](web/) uses TypeScript, Vite and Canvas. It follows the browser language and system theme on first visit, then remembers the visitor's preferences. Select **Explore themes** below the demo to browse the desktop palettes. The selected palette and simulated playback controls affect only the preview. The build reads the palettes from `src/look.rs`.
 
 Use Node.js 22.12 or later in the Node 22 series and npm.
 

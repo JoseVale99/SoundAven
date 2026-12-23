@@ -41,6 +41,8 @@ type Worker = (audio::Controls, thread::JoinHandle<Result<(), String>>);
 #[derive(Default)]
 struct App {
     player: Option<Arc<media::Player>>,
+    media_generation: u64,
+    scrub: Option<f64>,
     tray_ready: bool,
     updates: Option<tray::Updates>,
     minimized: bool,
@@ -137,6 +139,9 @@ const PROFILE_SEARCH_ID: &str = "soundaven-profile-search";
 enum Msg {
     Media(Option<Arc<media::Player>>),
     MediaAction(media::Action),
+    MediaClock,
+    Scrub(u64, f64),
+    Seek(u64),
     Tray(tray::Event),
     Focused(window::Id),
     Resized(f32),
@@ -428,8 +433,16 @@ impl App {
         }
         match m {
             Msg::Window(_) | Msg::Tray(_) | Msg::Focused(_) | Msg::CloseChoice(_) => {}
-            Msg::Media(player) => self.player = player,
-            Msg::MediaAction(_) => {}
+            Msg::Media(player) => {
+                self.media_generation = self.media_generation.wrapping_add(1);
+                self.scrub = None;
+                self.player = player;
+            }
+            Msg::Scrub(generation, seconds) if generation == self.media_generation => {
+                self.scrub = Some(seconds)
+            }
+            Msg::Scrub(..) | Msg::Seek(_) => {}
+            Msg::MediaAction(_) | Msg::MediaClock => {}
             Msg::Resized(height) => self.height = height,
             Msg::Name(v) => self.name = v.chars().take(48).collect(),
             Msg::Menu(open) => self.menu_open = open,
@@ -926,6 +939,11 @@ impl App {
         }
         let before = self.tray_state();
         match m {
+            Msg::Seek(generation) if generation == self.media_generation => {
+                if let (Some(player), Some(seconds)) = (&self.player, self.scrub.take()) {
+                    return player.seek(seconds);
+                }
+            }
             Msg::MediaAction(action) => {
                 return self
                     .player
@@ -1734,10 +1752,6 @@ impl App {
                 .spacing(3),
             );
         }
-        let media_header = self.player.as_ref().map_or_else(
-            || text(t("SPECTRUM", "ESPECTRO")).size(12).width(Fill).into(),
-            |p| p.view(self.look.es, self.palette().primary),
-        );
         let bars = canvas(plot::Spectrum(self.bands)).width(Fill).height(Fill);
         let name = self.name.trim();
         let can_save = self.can_store_profile();
@@ -1819,7 +1833,7 @@ impl App {
             container(
                 column![
                     row![
-                        media_header,
+                        text(t("SPECTRUM", "ESPECTRO")).size(12).width(Fill),
                         row![(active && self.limit_seen.is_some()).then(|| {
                             tooltip(
                                 text(t("Limiter active", "Limitador activo")).size(12)
@@ -1846,7 +1860,8 @@ impl App {
                         })
                         .size(13).width(225).align_x(iced::Right)
                     ].spacing(10).align_y(Center),
-                    bars
+                    bars,
+                    self.player.as_ref().map(|p| p.view(self.look.es, self.palette().primary,self.scrub,self.media_generation))
                 ]
                 .spacing(4)
             )
@@ -2137,6 +2152,32 @@ fn main() -> iced::Result {
             iced::Subscription::batch([
                 meter,
                 media::subscription(),
+                // Iced changes the hovered slider without a pointer release for these inputs.
+                iced::event::listen_with(|event, status, _| {
+                    use iced::Event::{Keyboard, Mouse};
+                    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+                    (status == iced::event::Status::Captured
+                        && matches!(
+                            event,
+                            Mouse(iced::mouse::Event::WheelScrolled { .. })
+                                | Keyboard(KeyPressed {
+                                    key: Key::Named(Named::ArrowUp | Named::ArrowDown),
+                                    ..
+                                })
+                        ))
+                    .then_some(())
+                })
+                .with(app.media_generation)
+                .map(|(generation, ())| Msg::Seek(generation)),
+                // Audio ticks already refresh the timeline while the engine is running.
+                if app.worker.is_none()
+                    && app.showing_meter()
+                    && app.player.as_ref().is_some_and(|p| p.advancing())
+                {
+                    iced::time::every(Duration::from_millis(500)).map(|_| Msg::MediaClock)
+                } else {
+                    iced::Subscription::none()
+                },
                 window::events().filter_map(|(id, event)| match event {
                     window::Event::Resized(size) => Some(Msg::Resized(size.height)),
                     window::Event::Focused => Some(Msg::Focused(id)),

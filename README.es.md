@@ -20,9 +20,9 @@ Comprueba que aparezca **Procesando audio** y que el espectro se mueva. Si indic
 
 ## En reproducción
 
-La cabecera del espectro muestra el título y el artista que comparte un reproductor del escritorio mediante MPRIS. Pasa el cursor sobre el título para leer el texto completo. Los botones permiten retroceder, reproducir, pausar o avanzar según las funciones del reproductor. Una pista en reproducción tiene prioridad sobre una en pausa. La información procede del escritorio y puede corresponder a otra salida de audio.
+Debajo del espectro se muestran el título y el artista que comparte un reproductor del escritorio mediante MPRIS. Si el reproductor informa de la posición y la duración, una barra muestra el avance de la pista. Haz clic o arrastra la barra para adelantar o retroceder si el reproductor lo permite. En caso contrario, la barra solo indica el progreso. Pasa el cursor sobre el título para leer el texto completo. Los botones permiten retroceder, reproducir, pausar o avanzar según las funciones del reproductor. Una pista en reproducción tiene prioridad sobre una en pausa. La información procede del escritorio y puede corresponder a otra salida de audio.
 
-SoundAven escucha cambios en el bus de sesión. No identifica canciones a partir del audio, descarga portadas ni guarda el historial. Si ningún reproductor compatible comparte un título, se mantiene la cabecera habitual del espectro.
+SoundAven escucha cambios en el bus de sesión. No identifica canciones a partir del audio, descarga portadas ni guarda el historial. Si ningún reproductor compatible comparte un título, se oculta el minirreproductor.
 
 ## Perfiles portátiles y por dispositivo
 

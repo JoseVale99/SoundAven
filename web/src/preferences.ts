@@ -70,8 +70,8 @@ function translate() {
     .setAttribute(
       "aria-label",
       t(
-        "Mezclador de SoundAven con minirreproductor y espectro simulado, curva de 10 bandas y efectos",
-        "SoundAven mixer with mini player, simulated spectrum, 10-band curve and effects",
+        "Mezclador de SoundAven con minirreproductor, barra de progreso y espectro simulado, curva de 10 bandas y efectos",
+        "SoundAven mixer with mini player, progress bar, simulated spectrum, 10-band curve and effects",
       ),
     );
   updateTheme(manualTheme ? root.dataset.theme === "dark" : systemDark.matches);

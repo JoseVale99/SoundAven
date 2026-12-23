@@ -1,4 +1,5 @@
 import { t } from "./preferences";
+import palettes from "./palettes.generated";
 
 export const preview = document.querySelector<HTMLCanvasElement>("#preview")!;
 const ctx = preview.getContext("2d")!;
@@ -10,18 +11,37 @@ export function resizeMixer(width: number, time: number) {
   preview.width = pixels;
   preview.height = Math.round(pixels * 0.7);
   ctx.setTransform(pixels / 1000, 0, 0, preview.height / 700, 0, 0);
-  spectrum = ctx.createLinearGradient(34, 0, 966, 0);
-  spectrum.addColorStop(0, "#ff9047");
-  spectrum.addColorStop(0.45, accent);
-  spectrum.addColorStop(0.75, "#ff5021");
-  spectrum.addColorStop(1, "#ff9047");
-  drawMixer(time);
+  lastTime = time;
+  setPalette(current);
 }
-const accent = "#ff6633",
-  text = "#faf9f5",
-  surface = "#232220",
-  bg = "#171614",
-  control = "#34312e";
+
+export function setPalette(index: number) {
+  current = index;
+  ({ accent, bg, text } = palettes[index]);
+  const mix = (weight: number) =>
+    `color-mix(in srgb, ${bg}, ${text} ${weight}%)`;
+  surface = mix(5);
+  control = mix(12);
+  rail = mix(24);
+  border = mix(13);
+  preview.parentElement!.style.setProperty("--accent-color", accent);
+  spectrum = ctx.createLinearGradient(34, 0, 966, 0);
+  spectrum.addColorStop(0, index ? accent : "#ff9047");
+  spectrum.addColorStop(0.45, accent);
+  spectrum.addColorStop(0.75, index ? accent : "#ff5021");
+  spectrum.addColorStop(1, index ? accent : "#ff9047");
+  drawMixer(lastTime);
+}
+let current = 0;
+let { accent, text, bg } = palettes[0];
+let surface: string, control: string, rail: string, border: string;
+let lastTime = 0,
+  start = 83;
+const playhead = document.querySelector<HTMLInputElement>("#playhead")!;
+playhead.addEventListener("input", () => {
+  start = playhead.valueAsNumber - lastTime;
+  drawSpectrum(lastTime);
+});
 
 function box(
   x: number,
@@ -75,7 +95,7 @@ function dot(x: number, y: number, r: number, color: string) {
   ctx.fill();
 }
 function slider(x: number, y: number, width: number, fraction: number) {
-  box(x, y - 1, width, 2, "#524d47");
+  box(x, y - 1, width, 2, rail);
   box(x, y - 1, width * fraction, 2, accent);
   dot(x + width * fraction, y, 6, accent);
   dot(x + width * fraction, y, 3, bg);
@@ -98,12 +118,12 @@ const frequencies = [
 export function drawMixer(time: number) {
   box(0, 0, 1000, 700, bg, 0);
   label("×     −     □", 25, 32, 17);
-  box(116, 20, 1, 24, "#524d47");
+  box(116, 20, 1, 24, rail);
   label("SoundAven", 165, 32, 19);
   dot(865, 32, 20, accent);
   label("⏻", 865, 32, 23, bg, "center");
   chip(t("Ajustes", "Settings"), 897, 14, 89);
-  box(0, 64, 1000, 1, "#524d47");
+  box(0, 64, 1000, 1, rail);
   box(16, 96, 315, 44, control);
   label("☆  " + "Natural", 32, 118);
   label("▾", 308, 118, 13, accent);
@@ -135,14 +155,16 @@ export function drawMixer(time: number) {
     [228, 308, 756, 253],
     [16, 572, 968, 40],
   ]) {
-    box(x, y, w, h, surface, 12, "#363431");
+    box(x, y, w, h, surface, 12, border);
   }
-  // Simulated media, drawn once so meter updates never move the controls.
-  chip("|◀", 32, 180, 30, 22, false, 12);
-  chip("Ⅱ", 68, 180, 30, 22, true, 12);
-  chip("▶|", 104, 180, 30, 22, false, 12);
-  label("♫", 142, 191, 16, accent);
-  label("Horizonte  ·  SoundAven", 164, 191, 14);
+  label(t("ESPECTRO", "SPECTRUM"), 32, 190, 12);
+  // The transport stays fixed below the spectrum as the playhead advances.
+  chip("|◀", 32, 266, 30, 22, false, 12);
+  chip("Ⅱ", 68, 266, 30, 22, true, 12);
+  chip("▶|", 104, 266, 30, 22, false, 12);
+  label("♫", 142, 277, 16, accent);
+  label("Horizonte  ·  SoundAven", 164, 277, 14);
+  label("3:45", 968, 277, 12, text, "right");
   const effects = [
     t("Claridad", "Clarity"),
     t("Ambiente", "Room"),
@@ -166,19 +188,19 @@ export function drawMixer(time: number) {
   label("Pre  -9 dB", 713, 334, 14);
   slider(790, 334, 104, 0.18);
   chip(t("Reiniciar", "Reset"), 901, 318, 75, 32);
-  box(242, 452, 728, 1, "#3c3935");
+  box(242, 452, 728, 1, border);
   const points = gains.map((gain, i) => ({
     x: 278 + i * 72.8,
     y: 452 - gain * 5.6,
   }));
   points.forEach(({ x }, i) => {
-    box(x, 379, 1, 152, "#3c3935");
+    box(x, 379, 1, 152, border);
     label(frequencies[i], x, 532, 12, text, "center");
   });
   ctx.beginPath();
   points.forEach(({ x, y }) => ctx.lineTo(x, y));
   for (const [width, color] of [
-    [10, "#ff66331a"],
+    [10, accent + "1a"],
     [2, accent],
   ] as const) {
     ctx.strokeStyle = color;
@@ -186,7 +208,7 @@ export function drawMixer(time: number) {
     ctx.stroke();
   }
   points.forEach(({ x, y }, i) => {
-    dot(x, y, 11, "#ff663320");
+    dot(x, y, 11, accent + "20");
     dot(x, y, 6, accent);
     dot(x, y, 3, bg);
     label((gains[i] >= 0 ? "+" : "") + gains[i], x, y - 16, 12, text, "center");
@@ -197,7 +219,7 @@ export function drawMixer(time: number) {
   slider(470, 592, 213, 0.32);
   label("-4 dB", 700, 592);
   slider(750, 592, 218, 0.36);
-  box(16, 623, 450, 40, bg, 4, "#524d47");
+  box(16, 623, 450, 40, bg, 4, rail);
   label("Natural", 28, 643);
   chip(t("Actualizar perfil", "Update preset"), 475, 626, 134, 34, false, 13);
   chip(
@@ -216,12 +238,12 @@ export function drawMixer(time: number) {
     16,
     681,
     12,
-    "#c2bdb6",
+    text + "bf",
   );
   drawSpectrum(time);
 }
 
-// Only repaint the analyzer and meters while the preview is on screen.
+// Only repaint the analyzer, timeline and meters while the preview is on screen.
 export function drawSpectrum(time: number) {
   const beat = Math.pow((1 + Math.cos(time * 5.2)) / 2, 5);
   preview.parentElement!.style.setProperty(
@@ -229,7 +251,17 @@ export function drawSpectrum(time: number) {
     String(0.92 + beat * 0.32),
   );
   ctx.fillStyle = surface;
-  ctx.fillRect(30, 205, 940, 86);
+  ctx.fillRect(30, 202, 940, 60);
+  ctx.fillRect(490, 265, 441, 23);
+  lastTime = time;
+  const elapsed = (start + time) % 225;
+  playhead.value = elapsed.toFixed(1);
+  const seconds = String(Math.floor(elapsed % 60)).padStart(2, "0");
+  label(`${Math.floor(elapsed / 60)}:${seconds}`, 545, 277, 12, text, "right");
+  box(555, 275, 366, 4, rail, 2);
+  box(555, 275, (366 * elapsed) / 225, 4, accent, 2);
+  dot(555 + (366 * elapsed) / 225, 277, 5, accent);
+  ctx.fillStyle = surface;
   ctx.fillRect(715, 179, 258, 22);
   const rms = -18 + beat * 3 + Math.sin(time * 3);
   label(
@@ -254,7 +286,7 @@ export function drawSpectrum(time: number) {
       0.14 * Math.sin(14 * x - time * 3) +
       0.1 * Math.cos(29 * x + time * 4) +
       0.04 * Math.sin(i * 5 + time * 7);
-    const height = Math.max(2, 67 * (energy + 0.23 * beat) * (1 - x ** 4));
-    ctx.fillRect(34 + i * 9.75, 245 - height / 2, 5.4, height);
+    const height = Math.max(2, 44 * (energy + 0.23 * beat) * (1 - x ** 4));
+    ctx.fillRect(34 + i * 9.75, 232 - height / 2, 5.4, height);
   }
 }
