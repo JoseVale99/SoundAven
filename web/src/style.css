@@ -853,8 +853,8 @@ body:has(#gallery[open]) {
   }
 }
 
-/* Compact illustrated quick start. */
-#guia { border-top: 1px solid var(--line); }
+/* Compact illustrated quick start and public project credits. */
+#guia, #colaboradores { border-top: 1px solid var(--line); }
 .section-intro { margin: 18px 0 28px; color: var(--muted); font-size: 17px; max-width: 42em; width: 100%; }
 .quick-guide { display: grid; grid-template-columns: minmax(210px, .7fr) minmax(0, 1.3fr); gap: clamp(16px, 4vw, 48px); align-items: start; }
 .guide-steps { display: grid; gap: 8px; }
@@ -879,6 +879,15 @@ body:has(#gallery[open]) {
 .guide-copy { margin-top: 16px; color: var(--ink); line-height: 1.6; }
 .guide-copy p { width: 100%; }
 .guide-note { display: block; margin-top: 9px; color: var(--detail); }
+.contributors-list { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,240px),1fr)); gap: 12px; max-width: 960px; }
+.contributor-card { display: flex; align-items: center; gap: 14px; border: 1px solid var(--line); background: var(--surface); padding: 14px; border-radius: 12px; max-width: 340px; }
+.contributor-card:hover { border-color: var(--orange); }
+.contributor-card img { border-radius: 50%; object-fit: cover; flex: none; }
+.contributor-card strong,.contributor-card small { display: block; overflow-wrap: anywhere; }
+.contributor-card small { color: var(--detail); font-size: 13px; }
+.contributor-card small:last-child { color: var(--orange); }
+.contributor-card > span:last-child { margin-left: auto; }
+#contributors-more { margin-top: 12px; }
 [hidden] { display: none !important; }
 @media (max-width: 1050px) { nav { gap: 14px; } }
 @media (max-width: 700px) {

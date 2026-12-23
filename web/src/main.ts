@@ -2,6 +2,7 @@ import { t } from "./preferences";
 import "./wave";
 import "./gallery";
 import "./guide";
+import "./contributors";
 import { setupDownloads, setupStars } from "./downloads";
 
 const ua = navigator.userAgent;
