@@ -10,7 +10,7 @@ The existing `soundaven` Pages project uses Direct Upload; keep its domain and D
 
 1. In the correct Cloudflare account, confirm the existing project's production branch.
 2. Create an API token scoped to that account with **Cloudflare Pages: Edit** only, following [Cloudflare's Direct Upload CI instructions](https://developers.cloudflare.com/pages/how-to/use-direct-upload-with-continuous-integration/).
-3. Save the API token and account ID in GitHub Actions repository secrets named `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Never place them in the frontend, commit, or chat.
+3. Save the API token and account ID in GitHub Actions repository secrets named `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Never place them in the frontend, commit, or chat. The workflow also recognizes the legacy repository secret name `CLOUDFARE_API_TOKEN` until it is replaced on renewal.
 4. Set the GitHub Actions repository variable `SOUNDAVEN_PAGES_BRANCH` to the confirmed production branch and then set `SOUNDAVEN_PAGES_DEPLOY` to `true` when ready to enable the production deployment.
 5. Run Website manually from `main` or push a web change. The deploy job uses only the built artifact, never the repository root. Check the result in Pages and at https://soundaven.dev.ar/.
 
