@@ -1,6 +1,8 @@
 import { t } from "./preferences";
 import "./wave";
 import "./gallery";
+import "./guide";
+import "./contributors";
 import { setupDownloads, setupStars } from "./downloads";
 
 const ua = navigator.userAgent;
@@ -19,9 +21,12 @@ const system = /Android/.test(ua)
             ? "Linux"
             : "";
 const linux = system === "Linux";
+const windows = system === "Windows";
 const compatible = linux && /x86_64|amd64/i.test(ua);
 function platform() {
-  const message = compatible
+  const message = windows
+    ? t("Windows detectado · instalador en preparación", "Windows detected · installer in preparation")
+    : compatible
     ? t("Linux x86‑64 detectado", "Linux x86‑64 detected")
     : linux
       ? t(
@@ -32,9 +37,11 @@ function platform() {
         ? t("Sin versión para ", "Unavailable for ") + system
         : t("Solo para Linux x86‑64", "Linux x86‑64 only");
   document.querySelector("#system")!.textContent = message;
-  document.querySelector(".cta span")!.textContent = compatible
+  document.querySelector(".cta span")!.textContent = windows
+    ? t("Ver disponibilidad", "Check availability")
+    : compatible
     ? t("Descargar para Linux", "Download for Linux")
-    : t("Descargas para Linux", "Linux downloads");
+    : t("Ver descargas", "View downloads");
   return message;
 }
 setupDownloads(platform);

@@ -1,4 +1,5 @@
 import { t } from "./preferences";
+import { defaultWaveformColor, waveformColor, type Palette } from "./palette";
 import { drawMixer, drawSpectrum, preview, resizeMixer } from "./mixer";
 const canvas = document.querySelector<HTMLCanvasElement>(".visual canvas")!;
 const ctx = canvas.getContext("2d")!;
@@ -12,6 +13,21 @@ let previous = 0;
 let frame = 0;
 let visible = false;
 let previewVisible = false;
+let wavePalette: Palette = {bg:"#171614",text:"#faf9f5",accent:"#ff6633"};
+let defaultWave = true;
+let waveColors: string[] = [];
+function readPalette() {
+  const root = document.documentElement;
+  const mode = root.dataset.theme === "dark" ? "dark" : "light";
+  const style = root.style;
+  defaultWave = style.getPropertyValue("--app-wave-default") !== "0";
+  wavePalette = {
+    bg: style.getPropertyValue(`--app-${mode}-bg`) || (mode === "dark" ? "#171614" : "#faf9f5"),
+    text: style.getPropertyValue(`--app-${mode}-text`) || (mode === "dark" ? "#faf9f5" : "#1b1a18"),
+    accent: style.getPropertyValue(`--app-${mode}-accent`) || (mode === "dark" ? "#ff6633" : "#cc4016"),
+  };
+  waveColors = Array.from({length: 65}, (_, i) => waveformColor(wavePalette, i / 64));
+}
 
 // Relative amplitudes from bass to treble for the visual preview.
 const envelopes = [
@@ -26,8 +42,7 @@ let width = 0,
 const centers = new Float64Array(levels.length);
 const spreads = new Float64Array(levels.length);
 function draw() {
-  if (!width) return;
-  ctx.clearRect(0, 0, width, height);
+  if (!width || !height) return;
   const step = width < 650 ? 4 : 5;
   ctx.lineCap = "round";
   ctx.lineWidth = step * 0.65;
@@ -39,11 +54,6 @@ function draw() {
   }
 
   // One gradient and one stroke for the entire waveform.
-  const root = document.documentElement;
-  const accent =
-    root.dataset.theme === "dark"
-      ? root.style.getPropertyValue("--app-accent")
-      : "";
   const gradient = ctx.createLinearGradient(0, 0, width, 0);
   ctx.beginPath();
   for (let i = 0; i < width; i += step) {
@@ -60,18 +70,15 @@ function draw() {
       0.03 * Math.sin(i * 11 + time * 5);
     const radius = (Math.min(0.97, amplitude * ripple) * height) / 2;
     if (i % (step * 6) === 0) {
-      const hue = 12 + 12 * Math.sin(9 * x + time * 0.4) ** 2;
-      gradient.addColorStop(
-        x,
-        accent
-          ? `color-mix(in srgb, ${accent}, white ${(1 - amplitude) * 35}%)`
-          : `hsl(${hue} 96% ${75 - 21 * amplitude}%)`,
-      );
+      gradient.addColorStop(x, defaultWave
+        ? defaultWaveformColor(amplitude, 9 * x + time * 0.4)
+        : waveColors[Math.round(Math.max(0, Math.min(1, amplitude)) * 64)]);
     }
     ctx.moveTo(i, height / 2 - radius);
     ctx.lineTo(i, height / 2 + radius);
   }
   ctx.strokeStyle = gradient;
+  ctx.clearRect(0, 0, width, height);
   ctx.stroke();
 }
 function animate(now: number) {
@@ -94,15 +101,20 @@ function sync() {
       ? t("Reanudar animación", "Resume animation")
       : t("Pausar animación", "Pause animation"),
   );
-  if (!paused && !document.hidden && (visible || previewVisible))
+  if (!paused && !document.hidden && (visible || previewVisible)) {
+    previous = performance.now();
     frame = requestAnimationFrame(animate);
+  }
 }
 document.addEventListener("soundaven-language", () => {
   if (preview.width > 10) drawMixer(time);
   sync();
 });
+readPalette();
 new MutationObserver(() => {
-  if (paused) draw();
+  readPalette();
+  draw();
+  sync();
 }).observe(document.documentElement, {
   attributeFilter: ["data-theme", "style"],
 });
@@ -126,14 +138,20 @@ profiles.forEach((button, index) => {
 new ResizeObserver(([entry]) => {
   width = entry.contentRect.width;
   height = entry.contentRect.height;
+  if (width <= 0 || height <= 0) return;
   const scale = Math.min(devicePixelRatio, 2);
-  canvas.width = width * scale;
-  canvas.height = height * scale;
-  ctx.scale(scale, scale);
+  const pixelsWide = Math.max(1, Math.round(width * scale));
+  const pixelsHigh = Math.max(1, Math.round(height * scale));
+  if (canvas.width !== pixelsWide || canvas.height !== pixelsHigh) {
+    canvas.width = pixelsWide;
+    canvas.height = pixelsHigh;
+  }
+  ctx.setTransform(pixelsWide / width, 0, 0, pixelsHigh / height, 0, 0);
   draw();
 }).observe(canvas);
 new IntersectionObserver(([entry]) => {
   visible = entry.isIntersecting;
+  if (visible) draw();
   sync();
 }).observe(canvas);
 const mixerSize = new ResizeObserver(([entry]) => {

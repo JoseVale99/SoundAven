@@ -1,14 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import ts from "typescript";
+import { buildThemeBootstrap } from "./theme-bootstrap.mjs";
 
 const output = "public/downloads";
-const manifest = await readFile("../target/dist/SHA256SUMS", "utf8").catch(
+const includeLocal = process.argv.includes("--local-downloads");
+// Public builds must never include unsigned local packages.
+const manifest = includeLocal ? await readFile("../target/dist/SHA256SUMS", "utf8").catch(
   (error) => {
     if (error.code !== "ENOENT") throw error;
     return "";
   },
-);
+) : "";
 const files = [];
 await rm(output, { recursive: true, force: true });
 await mkdir(output);
@@ -48,6 +52,15 @@ await writeFile(
   "src/palettes.generated.ts",
   "export default " + JSON.stringify(themes) + ";\n",
 );
+
+// Precompute both browser variants of each palette before any HTML is painted.
+// Transpile the shared TypeScript without relying on Node's experimental TS loader.
+const paletteSource = await readFile("src/palette.ts", "utf8");
+const { outputText } = ts.transpileModule(paletteSource, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
+});
+const { webPalette } = await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
+await writeFile("public/theme-init.js", buildThemeBootstrap(themes, webPalette));
 
 // Only the public-facing count goes into the bundle. GitHub CLI is optional.
 const snapshot = "src/stars.generated.ts";

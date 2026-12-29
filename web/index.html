@@ -7,17 +7,18 @@
       try {
         const saved = localStorage.getItem("soundaven.theme");
         document.documentElement.dataset.theme =
-          saved ||
+          (saved === "dark" || saved === "light" ? saved : null) ||
           (matchMedia("(prefers-color-scheme: dark)").matches
             ? "dark"
             : "light");
       } catch {}
     </script>
+    <script src="./theme-init.js"></script>
     <link rel="icon" href="./soundaven.svg" />
-    <title>SoundAven | Ecualizador para Linux</title>
+    <title>SoundAven | Ecualizador para Linux y Windows</title>
     <meta
       name="description"
-      content="Personaliza el sonido de Linux con hasta 31 bandas, perfiles por dispositivo y procesamiento nativo en PipeWire."
+      content="Ecualizador nativo en Rust para Linux y Windows, con hasta 31 bandas y perfiles por dispositivo. La versión de Windows está en preparación."
     />
     <link rel="stylesheet" href="./src/style.css" />
     <script type="module" src="./src/main.ts"></script>
@@ -38,7 +39,7 @@
       <nav>
         <a href="#producto" data-en="Equalizer">Ecualizador</a
         ><a href="#funciones" data-en="Features">Funciones</a
-        ><a href="#faq" data-en="FAQ">Preguntas frecuentes</a>
+        ><a href="#guia" data-en="Quick start">Guía rápida</a><a href="#faq" data-en="FAQ">Preguntas frecuentes</a>
       </nav>
       <div class="tools">
         <a
@@ -48,8 +49,11 @@
           rel="noopener noreferrer"
           aria-label="GitHub"
         >
+          <svg class="github-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M9 22v-3.6c0-1 .25-1.7.8-2.2-4.3-.5-7-2.6-7-6.6 0-1.7.6-3.1 1.75-4.3-.35-1.2-.3-2.45.15-3.6 1.4.05 2.8.7 4.1 1.55a14 14 0 0 1 6.4 0c1.3-.85 2.7-1.5 4.1-1.55.45 1.15.5 2.4.15 3.6 1.15 1.2 1.75 2.6 1.75 4.3 0 4-2.7 6.1-7 6.6.55.5.8 1.2.8 2.2V22M9 19c-4.6 1.4-4.8-2-2-2.5" />
+          </svg>
           <span>GitHub</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true">
+          <svg class="star-mark" viewBox="0 0 24 24" aria-hidden="true">
             <path
               d="m12 2 3.1 6.4 7 1-5.05 4.95 1.2 7L12 18l-6.25 3.35 1.2-7L1.9 9.4l7-1Z"
             />
@@ -92,15 +96,18 @@
           ></span>
         </h1>
         <p
-          data-en="A native Linux equalizer with up to 31 bands and profiles for each device. Powered by PipeWire."
+          data-en="A native Rust equalizer for Linux and Windows, with up to 31 bands and per-device profiles."
         >
-          Ecualizador nativo para Linux con hasta 31 bandas y perfiles para cada
-          dispositivo. Impulsado por PipeWire.
+          Ecualizador nativo en Rust para Linux y Windows, con hasta 31 bandas y perfiles por dispositivo.
         </p>
         <button class="cta" data-open>
-          <svg><use href="#down" /></svg><span>Descargas para Linux</span>
+          <svg><use href="#down" /></svg><span>Ver descargas</span>
         </button>
-        <small id="platform">Linux x86_64</small>
+        <div class="platforms" aria-label="Plataformas">
+          <span class="platform-chip"><strong>Linux</strong> <span>x86-64</span></span>
+          <span class="platform-chip"><strong>Windows 11</strong> <span data-en="x64 · In preparation">x64 · En preparación</span></span>
+        </div>
+        <small id="platform" aria-live="polite">Linux y Windows</small>
         <div class="visual" aria-hidden="true">
           <canvas></canvas>
           <div class="scale">
@@ -189,6 +196,38 @@
           </article>
         </div>
       </section>
+      <section id="guia" aria-labelledby="guide-title">
+        <h2 id="guide-title" data-en="Make it sound like you.">Haz que suene a tu manera.</h2>
+        <p class="section-intro" data-en="Four simple steps to get started with SoundAven. Explore the visual guide at your own pace.">Cuatro pasos para empezar con SoundAven. Explora la guía visual a tu ritmo.</p>
+        <div class="quick-guide" data-guide>
+          <div class="guide-steps" role="group" aria-label="Guía rápida">
+            <button type="button" aria-pressed="true"><span>1</span><strong data-en="Choose your output">Elige tu salida</strong></button>
+            <button type="button" aria-pressed="false"><span>2</span><strong data-en="Shape the sound">Ajusta el sonido</strong></button>
+            <button type="button" aria-pressed="false"><span>3</span><strong data-en="Compare with bypass">Compara con bypass</strong></button>
+            <button type="button" aria-pressed="false"><span>4</span><strong data-en="Save your profile">Guarda tu perfil</strong></button>
+          </div>
+          <div class="guide-preview">
+            <div class="guide-screen" data-step="0">
+              <div class="guide-screen-header"><span class="guide-brand"><svg><use href="#mark"/></svg>SoundAven</span><span class="guide-status"><i></i><span data-en="Interface preview">Vista de la interfaz</span></span></div>
+              <div class="guide-overview">
+                <canvas id="guide-mixer" width="1600" height="1120" aria-hidden="true"></canvas>
+                <div class="guide-highlight" aria-hidden="true"></div>
+              </div>
+              <div class="guide-zoom">
+                <span data-en="Control in focus">Control destacado</span>
+                <canvas id="guide-detail" width="780" height="260" aria-hidden="true"></canvas>
+              </div>
+            </div>
+            <div class="guide-copy" aria-live="polite">
+              <p data-guide-copy data-en="Lower the volume, open SoundAven and select your speakers or headphones. On Linux, compatible players connect automatically; check that the spectrum is moving.">Baja el volumen, abre SoundAven y selecciona tus altavoces o audífonos. En Linux, los reproductores compatibles se conectan automáticamente; comprueba que el espectro se mueva.</p>
+              <p data-guide-copy hidden data-en="Choose a preset or adjust the 10, 15 or 31 bands and effects. Reduce the preamp if the saturation indicator appears repeatedly.">Elige un perfil o ajusta las 10, 15 o 31 bandas y los efectos. Baja la preamplificación si aparece repetidamente el indicador de saturación.</p>
+              <p data-guide-copy hidden data-en="Use Bypass to compare the original sound with your settings without disconnecting the virtual device.">Usa Bypass para comparar el sonido original con tus ajustes sin desconectar el dispositivo virtual.</p>
+              <p data-guide-copy hidden data-en="Save a custom profile and assign it to an output. Remember your session to restore your settings on the next launch.">Guarda un perfil propio y asígnalo a una salida. Recuerda la sesión para recuperar tus ajustes al abrir la aplicación.</p>
+            </div>
+            <small class="guide-note" data-en="Interactive interface illustration, no audio is played in your browser.">Ilustración interactiva de la interfaz, no reproduce audio en el navegador.</small>
+          </div>
+        </div>
+      </section>
       <section id="faq">
         <h2 data-en="FAQ">Preguntas frecuentes</h2>
         <details>
@@ -217,10 +256,21 @@
           <summary data-en="Is SoundAven available for Windows or macOS?">
             ¿Hay versiones para Windows o macOS?
           </summary>
-          <span data-en="SoundAven currently runs only on Linux with PipeWire."
-            >Por ahora, SoundAven solo funciona en Linux con PipeWire.</span
+          <span data-en="SoundAven uses PipeWire on Linux and WASAPI on Windows 11 x64. The Windows installer is in preparation. macOS is not supported."
+            >SoundAven usa PipeWire en Linux y WASAPI en Windows 11 x64. El instalador de Windows está en preparación. macOS no es compatible.</span
           >
         </details>
+      </section>
+      <section id="colaboradores" aria-labelledby="contributors-title">
+        <h2 id="contributors-title" data-en="The people behind SoundAven.">Las personas detrás de SoundAven.</h2>
+        <p class="section-intro" data-en="Built with care. Thanks to everyone who helps the project grow.">Hecho con dedicación. Gracias a quienes ayudan a que el proyecto crezca.</p>
+        <div class="contributors-list" id="contributors-list">
+          <a class="contributor-card" href="https://github.com/JoseVale99" target="_blank" rel="noopener noreferrer">
+            <img src="./contributors/josevale99.jpg" alt="" width="56" height="56" loading="lazy">
+            <span><strong>José Valentín Zárate</strong><small>@JoseVale99</small><small data-en="Creator">Creador</small></span><span aria-hidden="true">↗</span>
+          </a>
+        </div>
+        <button type="button" id="contributors-more" aria-controls="contributors-list" aria-expanded="false" hidden></button>
       </section>
     </main>
     <footer>
@@ -229,11 +279,16 @@
     </footer>
     <dialog aria-labelledby="title">
       <form method="dialog"><button aria-label="Cerrar">×</button></form>
-      <h2 id="title" data-en="SoundAven for Linux">SoundAven para Linux</h2>
+      <h2 id="title" data-en="SoundAven downloads">Descargas de SoundAven</h2>
       <p id="system"></p>
       <p data-en="Linux x86‑64 · Requires PipeWire and WirePlumber.">
         Linux x86‑64 · Requiere PipeWire y WirePlumber.
       </p>
+      <div class="windows-availability">
+        <strong>Windows 11 x64</strong>
+        <span data-en="In preparation · installer not available yet">En preparación · instalador aún no disponible</span>
+      </div>
+      <h3 class="download-os" data-en="Linux packages">Paquetes de Linux</h3>
       <div id="files" aria-live="polite">Buscando paquetes…</div>
     </dialog>
     <dialog id="gallery" aria-labelledby="gallery-title">
