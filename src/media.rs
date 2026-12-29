@@ -1,11 +1,8 @@
 //! Desktop media controls. All D-Bus work runs on Iced's async runtime.
-use crate::{Msg, soft};
+use crate::Msg;
 use iced::{
-    Element,
-    Length::Fill,
-    Task,
+    Element, Task,
     futures::{SinkExt, StreamExt, channel::mpsc, stream},
-    widget::{button, container, keyed_column, progress_bar, row, slider, text, tooltip},
 };
 use std::{
     collections::HashMap,
@@ -72,39 +69,12 @@ impl Timeline {
     }
 
     fn view(&self, seekable: bool, preview: Option<f64>, generation: u64) -> Element<'_, Msg> {
-        let elapsed = preview.unwrap_or_else(|| self.at(Instant::now()));
-        let bar: Element<'_, Msg> = if seekable {
-            let line = slider(0.0..=self.duration, elapsed, move |s| {
-                Msg::Scrub(generation, s)
-            })
-            .step(0.1)
-            .on_release(Msg::Seek(generation))
-            .height(20)
-            .style(|theme: &iced::Theme, state| {
-                let mut style = slider::default(theme, state).with_circular_handle(5.);
-                let accent = theme.palette().primary;
-                style.handle.background = accent.into();
-                style.handle.border_width = 0.;
-                style.rail.width = 4.;
-                style.rail.backgrounds = (accent.into(), accent.scale_alpha(0.25).into());
-                style
-            });
-            // Drop the slider's drag state if the player changes tracks mid-gesture.
-            keyed_column([(generation, line.into())]).width(Fill).into()
-        } else {
-            progress_bar(0.0..=1.0, (elapsed / self.duration) as f32)
-                .girth(4)
-                .into()
-        };
-        row![
-            text(clock(elapsed)).size(12).width(60).align_x(iced::Right),
-            bar,
-            text(clock(self.duration)).size(12).width(60),
-        ]
-        .spacing(9)
-        .align_y(iced::Center)
-        .width(Fill)
-        .into()
+        crate::media_ui::timeline(
+            self.duration,
+            preview.unwrap_or_else(|| self.at(Instant::now())),
+            seekable,
+            generation,
+        )
     }
 }
 
@@ -115,15 +85,6 @@ fn seek_position(seconds: f64, duration: f64) -> Option<i64> {
     // A position equal to the track length is outside the MPRIS range.
     let end = (duration * 1e6).round() as i64;
     Some(((seconds * 1e6).round() as i64).clamp(0, (end - 1).max(0)))
-}
-
-fn clock(seconds: f64) -> String {
-    let s = seconds as u64;
-    if s >= 3600 {
-        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
-    } else {
-        format!("{}:{:02}", s / 60, s % 60)
-    }
 }
 
 fn clean(s: &str) -> String {
@@ -254,75 +215,21 @@ impl Player {
         .discard()
     }
 
-    pub fn view(
-        &self,
-        es: bool,
-        accent: iced::Color,
-        preview: Option<f64>,
-        generation: u64,
-    ) -> Element<'_, Msg> {
-        let t = |en, sp| if es { sp } else { en };
-        let control = |symbol: &'static str, tip: &'static str, enabled: bool, action| {
-            tooltip(
-                button(text(symbol).size(12).center())
-                    .width(30)
-                    .padding([3, 4])
-                    .style(if enabled && matches!(action, Action::Toggle) {
-                        crate::action
-                    } else {
-                        soft
-                    })
-                    .on_press_maybe(enabled.then_some(Msg::MediaAction(action))),
-                text(tip).size(12),
-                tooltip::Position::Bottom,
-            )
-            .style(container::rounded_box)
-        };
+    pub fn view(&self, es: bool, preview: Option<f64>, generation: u64) -> Element<'_, Msg> {
         let song = &self.track;
-        let (icon, tip) = if song.playing {
-            ("Ⅱ", t("Pause", "Pausar"))
-        } else {
-            ("▶", t("Play", "Reproducir"))
-        };
-        let title = container(
-            text(song.label.as_str())
-                .size(14)
-                .width(Fill)
-                .wrapping(text::Wrapping::None)
-                .shaping(text::Shaping::Advanced),
+        crate::media_ui::Transport {
+            title: &song.label,
+            playing: song.playing,
+            previous: song.previous,
+            toggle: song.toggle.is_some(),
+            next: song.next,
+        }
+        .view(
+            es,
+            song.timeline
+                .as_ref()
+                .map(|line| line.view(song.seek_id.is_some(), preview, generation)),
         )
-        .width(Fill)
-        .clip(true);
-        // Anchor transport to the left so changing metadata and meters cannot move click targets.
-        row![
-            control(
-                "|◀",
-                t("Previous", "Anterior"),
-                song.previous,
-                Action::Previous
-            ),
-            control(icon, tip, song.toggle.is_some(), Action::Toggle),
-            control("▶|", t("Next", "Siguiente"), song.next, Action::Next),
-            text("♫").size(16).color(accent),
-            tooltip(
-                title,
-                text(song.label.as_str())
-                    .size(13)
-                    .width(320)
-                    .shaping(text::Shaping::Advanced),
-                tooltip::Position::Bottom
-            )
-            .style(container::rounded_box),
-            song.timeline.as_ref().map(|line| line.view(
-                song.seek_id.is_some(),
-                preview,
-                generation
-            )),
-        ]
-        .align_y(iced::Center)
-        .spacing(6)
-        .width(Fill)
-        .into()
     }
 }
 
@@ -522,8 +429,8 @@ mod tests {
         assert_eq!(line.at(line.sampled + Duration::from_secs(200)), 200.);
         let paused = Timeline::new(&props, &meta, false).unwrap();
         assert_eq!(paused.at(paused.sampled + Duration::from_secs(3)), 12.5);
-        assert_eq!(clock(65.), "1:05");
-        assert_eq!(clock(3723.), "1:02:03");
+        assert_eq!(crate::media_ui::clock(65.), "1:05");
+        assert_eq!(crate::media_ui::clock(3723.), "1:02:03");
     }
 
     #[test]

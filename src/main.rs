@@ -37,6 +37,8 @@ mod media;
 #[cfg(target_os = "windows")]
 #[path = "media_windows.rs"]
 mod media;
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+mod media_ui;
 mod routing;
 mod service;
 mod spectrum;
@@ -282,14 +284,9 @@ impl Drop for App {
 impl App {
     #[cfg(any(target_os = "linux", target_os = "windows"))]
     fn media_view(&self) -> Option<Element<'_, Msg>> {
-        self.player.as_ref().map(|p| {
-            p.view(
-                self.look.es,
-                self.palette().primary,
-                self.scrub,
-                self.media_generation,
-            )
-        })
+        self.player
+            .as_ref()
+            .map(|p| p.view(self.look.es, self.scrub, self.media_generation))
     }
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     fn media_view(&self) -> Option<Element<'_, Msg>> {
@@ -1499,49 +1496,8 @@ impl App {
                         let bg = look::hex(colors[0]).unwrap();
                         let accent = look::hex(colors[2]).unwrap();
                         let fg = look::hex(colors[1]).unwrap();
-                        if self.all_themes {
-                            cards = cards.push(
-                                palette_tile(name, bg, fg, accent, selected)
-                                    .on_press(Msg::Style(i)),
-                            );
-                            continue;
-                        }
                         cards = cards.push(
-                            button(
-                                column![
-                                    theme_preview(&colors),
-                                    row![
-                                        text(name).color(fg).size(15),
-                                        Space::new().width(Fill),
-                                        text(if selected {
-                                            t("✓ Selected", "✓ Elegido")
-                                        } else {
-                                            ""
-                                        })
-                                        .color(accent)
-                                        .size(11)
-                                    ]
-                                    .align_y(Center)
-                                ]
-                                .spacing(8),
-                            )
-                            .width(Fill)
-                            .padding(10)
-                            .style(move |_, status| button::Style {
-                                background: Some(bg.into()),
-                                border: iced::Border::default()
-                                    .rounded(12)
-                                    .width(if selected { 2. } else { 1. })
-                                    .color(accent.scale_alpha(
-                                        if selected || status == button::Status::Hovered {
-                                            1.
-                                        } else {
-                                            0.25
-                                        },
-                                    )),
-                                ..Default::default()
-                            })
-                            .on_press(Msg::Style(i)),
+                            palette_tile(name, bg, fg, accent, selected).on_press(Msg::Style(i)),
                         );
                     }
                     for _ in group.len()..3 {
@@ -2068,8 +2024,8 @@ impl App {
         .into()
     }
 }
-// Keep the full gallery cheap to scroll on the CPU renderer. Only featured
-// themes and the editor need a miniature mixer and its own canvas.
+// All built-in palettes use lightweight, static previews. No canvas or live
+// spectrum is instantiated inside the scrollable gallery.
 fn palette_tile(
     name: &'static str,
     bg: iced::Color,
@@ -2077,48 +2033,63 @@ fn palette_tile(
     accent: iced::Color,
     selected: bool,
 ) -> Button<'static, Msg> {
+    let swatch = |color: iced::Color| {
+        container(Space::new().width(Fill).height(7)).style(move |_: &Theme| container::Style {
+            background: Some(color.into()),
+            border: iced::Border::default().rounded(4),
+            ..Default::default()
+        })
+    };
     let sample = container(
-        row![
-            text("Aa").size(19).color(fg),
-            text("●").size(14).color(accent)
+        column![
+            row![
+                text("SoundAven").size(12).color(fg),
+                Space::new().width(Fill),
+                text("EQ").size(12).color(accent),
+            ],
+            row![swatch(accent), swatch(fg), swatch(accent.scale_alpha(0.45))].spacing(4),
         ]
-        .spacing(8)
-        .align_y(Center),
+        .spacing(10),
     )
-    .center_x(68)
-    .center_y(44)
+    .padding(10)
+    .width(Fill)
+    .height(58)
     .style(move |_| container::Style {
         background: Some(bg.into()),
-        border: iced::Border::default()
-            .rounded(8)
-            .width(1.)
-            .color(fg.scale_alpha(0.2)),
+        border: iced::Border::default().rounded(7),
         ..Default::default()
     });
     button(
-        row![
+        column![
             sample,
-            text(name).size(15),
-            Space::new().width(Fill),
-            selected.then(|| text("✓"))
+            row![
+                text(name).size(13).wrapping(text::Wrapping::None),
+                Space::new().width(Fill),
+                selected.then(|| text("✓").size(13)),
+            ]
+            .align_y(Center),
         ]
-        .align_y(Center)
-        .spacing(12),
+        .spacing(8),
     )
-    .padding(8)
+    .padding(10)
     .width(Fill)
+    .height(104)
     .style(move |theme, status| {
-        if selected || status != button::Status::Active {
-            let mut style = soft(theme, status);
-            if selected {
-                style.border = style.border.width(1.).color(theme.palette().primary);
-            }
-            style
-        } else {
-            button::Style {
-                text_color: theme.palette().text,
-                ..Default::default()
-            }
+        let palette = theme.palette();
+        button::Style {
+            background: Some(theme.extended_palette().background.weak.color.into()),
+            text_color: palette.text,
+            border: iced::Border::default()
+                .rounded(12)
+                .width(if selected { 2. } else { 1. })
+                .color(if selected {
+                    palette.primary
+                } else if status == button::Status::Hovered {
+                    palette.primary.scale_alpha(0.65)
+                } else {
+                    palette.text.scale_alpha(0.12)
+                }),
+            ..Default::default()
         }
     })
 }
