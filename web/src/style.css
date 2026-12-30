@@ -865,7 +865,7 @@ body:has(#gallery[open]) {
 @keyframes guide-focus { 0%,100% { box-shadow: 0 0 0 2px #161616b0,0 0 8px #ff9b5055; } 50% { box-shadow: 0 0 0 2px #161616b0,0 0 18px #ff9b50aa; } }
 .guide-zoom { margin-top: 13px; display: grid; gap: 8px; }
 .guide-zoom > span { color: var(--detail); font-size: 13px; font-weight: 600; }
-#guide-detail { display: block; width: 100%; height: auto; max-height: 180px; object-fit: contain; border-radius: 6px; background: #151413; }
+#guide-detail { display: block; max-width: 100%; height: auto; justify-self: center; border-radius: 6px; }
 .guide-copy { margin-top: 16px; color: var(--ink); line-height: 1.6; }
 .guide-copy p { width: 100%; }
 .guide-note { display: block; margin-top: 9px; color: var(--detail); }
