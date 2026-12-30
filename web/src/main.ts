@@ -3,6 +3,7 @@ import "./wave";
 import "./gallery";
 import "./guide";
 import "./contributors";
+import "./navigation";
 import { setupDownloads, setupStars } from "./downloads";
 
 const ua = navigator.userAgent;
