@@ -120,9 +120,43 @@ pub fn view<'a>(app: &'a App, d: &'a Look) -> Element<'a, Msg> {
     .height(Fill)
     .into()
 }
+// Narrow thumb and transparent track; the wider invisible gutter remains
+// easy to grab with either a mouse or a touchpad.
+fn page_scroll<'a>(content: impl Into<Element<'a, Msg>>) -> Scrollable<'a, Msg> {
+    scrollable(content)
+        .direction(scrollable::Direction::Vertical(
+            scrollable::Scrollbar::new()
+                .width(10)
+                .scroller_width(4)
+                .margin(2)
+                .spacing(0),
+        ))
+        .style(|theme, status| {
+            let mut style = scrollable::default(theme, status);
+            let palette = theme.palette();
+            let color = match status {
+                scrollable::Status::Dragged {
+                    is_vertical_scrollbar_dragged: true,
+                    ..
+                } => palette.primary.scale_alpha(0.85),
+                scrollable::Status::Hovered {
+                    is_vertical_scrollbar_hovered: true,
+                    ..
+                } => palette.text.scale_alpha(0.56),
+                _ => palette.text.scale_alpha(0.25),
+            };
+            style.vertical_rail.background = None;
+            style.vertical_rail.border = iced::Border::default();
+            style.vertical_rail.scroller.background = color.into();
+            style.vertical_rail.scroller.border = iced::Border::default().rounded(3);
+            style
+        })
+        .height(Fill)
+}
+
 fn general<'a>(app: &'a App, d: &'a Look) -> Element<'a, Msg> {
     let t = |en, es| if d.es { es } else { en };
-    scrollable(
+    page_scroll(
         column![
             text(t("General", "General")).size(27),
             container(
@@ -308,7 +342,7 @@ fn themes<'a>(app: &'a App, d: &'a Look) -> Element<'a, Msg> {
         .spacing(12)
         .into()
     };
-    let body = scrollable(
+    let body = page_scroll(
         column![
             text(t("Appearance", "Apariencia")).size(27),
             app.custom_theme

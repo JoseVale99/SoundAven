@@ -2053,11 +2053,37 @@ fn palette_tile(
     accent: iced::Color,
     selected: bool,
 ) -> Button<'static, Msg> {
-    // Single cached canvas per static preview instead of a nested tree of
-    // labels and swatch widgets. Its colors do not depend on the active theme.
-    let sample = canvas(plot::ThemeChip([bg, fg, accent]))
-        .width(Fill)
-        .height(64);
+    // Use native quads and paragraph caching instead of a canvas per tile.
+    // The software renderer can scroll these without replaying vector paths.
+    let mut swatches = Row::new().spacing(4);
+    for color in [accent, fg, accent.scale_alpha(0.45)] {
+        swatches = swatches.push(container(Space::new()).width(Fill).height(6).style(
+            move |_: &Theme| container::Style {
+                background: Some(color.into()),
+                border: iced::Border::default().rounded(3),
+                ..Default::default()
+            },
+        ));
+    }
+    let sample = container(column![
+        row![
+            text("SoundAven").size(12).color(fg),
+            Space::new().width(Fill),
+            text("EQ").size(11).color(accent)
+        ]
+        .height(18)
+        .align_y(Center),
+        Space::new().height(18),
+        swatches
+    ])
+    .padding([8, 10])
+    .width(Fill)
+    .height(64)
+    .style(move |_: &Theme| container::Style {
+        background: Some(bg.into()),
+        border: iced::Border::default().rounded(7),
+        ..Default::default()
+    });
     button(
         column![
             sample,
