@@ -16,7 +16,9 @@
   <a href="LICENSE">MIT License</a>
 </p>
 
-![SoundAven mixer with a 31-band curve and a live spectrum](docs/mixer.png)
+![SoundAven mixer with a 31-band curve and integrated analyzer](docs/mixer.png)
+
+*Desktop interface rendered with a synthetic test signal.*
 
 Adjust the sound of your Linux desktop, save a profile for each output and switch between headphones and speakers without rebuilding your settings. SoundAven processes stereo audio at 48 kHz and can keep playing from the system tray.
 
@@ -34,7 +36,7 @@ Adjust the sound of your Linux desktop, save a profile for each output and switc
 
 ### Download for Linux
 
-Check [GitHub Releases](https://github.com/JoseVale99/SoundAven/releases) for available builds. If no package is available for your system, build from source below.
+Download the Linux x86-64 release candidate from the [SoundAven website](https://soundaven.dev.ar/). It is a pre-release validated on Fedora 43, Ubuntu 22.04 and Debian 12. The Windows installer is still in preparation.
 
 | Linux x86-64 | Package |
 | --- | --- |
@@ -84,11 +86,11 @@ Detection relies on node names, descriptions and form factors. Some models need 
 | [15 bands](docs/mode15.png) | 25 Hz to 16 kHz | Finer adjustments |
 | [31 bands](docs/mixer.png) | 20 Hz to 20 kHz | Third-octave adjustments |
 
-Drag a point up or down within ±12 dB. Right-click to zero it. Switching modes interpolates gains on a logarithmic frequency scale. Save a copy before reducing the band count to preserve narrow adjustments. The curve connects gain settings. The spectrum above it measures processed audio.
+Drag a point up or down within ±12 dB. Right-click to zero it. Switching modes interpolates gains on a logarithmic frequency scale. Save a copy before reducing the band count to preserve narrow adjustments. The curve connects gain settings. Drag across bands for continuous adjustments. The integrated spectrum can be toggled without affecting audio; the separate upper spectrum remains visible.
 
 - **Save as preset** stores the band count, gains, preamp, parametric filter, five effects and bypass. Enter a new name to keep a variation. **Update preset** replaces the named custom entry. Factory names are reserved.
 - **Remember on launch** writes the startup state without changing the library. **Undo changes** returns to the last selected or saved settings. Saving a named preset also saves the session. The status line indicates unsaved changes and unavailable actions are disabled. Search the preset selector by name; personal presets appear first with a star.
-- **Settings** offers 35 themes, six featured cards, a separate saved custom palette, background/text/accent colors, and English or Spanish. The title bar supports dragging and double-click maximization.
+- **Settings** has a left navigation sidebar for themes and general preferences. Choose from 35 themes; gallery selection and language changes apply and save immediately. Create or edit a separate personal palette when needed. The title-bar mark follows the theme accent; the native icon stays fixed. The title bar supports dragging and double-click maximization.
 
 Profiles, session and appearance live in presets-v1.json, profile-v1.json and appearance-v1.json under `$XDG_CONFIG_HOME/timbryx` or `~/.config/timbryx`. Existing ten-band arrays remain compatible.
 
@@ -124,9 +126,9 @@ npm run dev
 
 Run `npm run build` to type-check the site and generate `web/dist`. Run `npm run preview` to inspect the build locally.
 
-The download dialog checks the latest stable GitHub release on page load and every five minutes while visible. Include the product name and architecture in package names, for example `SoundAven-1.0.0-x86_64.AppImage` or `soundaven_1.0.0_amd64.deb`. Upload `SHA256SUMS` alongside the packages to provide a verification link.
+The website serves explicitly approved Linux candidate packages with SHA-256 checksums and an AppImage runtime source companion. The deployment workflow validates each artifact against `web/published-linux.json`. GitHub release fallback remains available for future public stable releases.
 
-If `target/dist/SHA256SUMS` exists, the build also copies verified local development packages into the site as a fallback. Build from a clean checkout to keep those packages out of a public deployment.
+Local development previews may include verified local packages; production builds do not publish arbitrary local files. The deploy job only stages the explicitly approved manifest assets.
 
 ## Development and verification
 

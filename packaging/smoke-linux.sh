@@ -80,7 +80,7 @@ gui=$!
 for attempt in {1..25}; do
     kill -0 "$gui"
     xwininfo -root -tree >windows
-    if grep -i timbryx windows; then echo 'PASS'; exit 0; fi
+    if grep -F '"SoundAven"' windows; then echo 'PASS'; exit 0; fi
     sleep .2
 done
 cat windows

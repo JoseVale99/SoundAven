@@ -14,4 +14,4 @@ The existing `soundaven` Pages project uses Direct Upload; keep its domain and D
 4. Set the GitHub Actions repository variable `SOUNDAVEN_PAGES_BRANCH` to the confirmed production branch and then set `SOUNDAVEN_PAGES_DEPLOY` to `true` when ready to enable the production deployment.
 5. Run Website manually from `main` or push a web change. The deploy job uses only the built artifact, never the repository root. Check the result in Pages and at https://soundaven.dev.ar/.
 
-Without opt-in, the workflow builds an artifact and does not touch Cloudflare. Pull requests never deploy.
+Without opt-in, the workflow builds an artifact and does not touch Cloudflare. Pull requests never deploy. The Linux candidate may be served on Pages while the repository is private: the production deploy job downloads only the explicitly named private prerelease assets in `published-linux.json`, verifies their exact sizes and SHA-256 hashes, and publishes those files and the accompanying source archive. Unapproved files and locally built packages are not copied. The final public repository/release remains a separate decision.

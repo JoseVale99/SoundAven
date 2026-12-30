@@ -8,9 +8,15 @@
 
 Ecualizador estéreo para Linux con procesamiento nativo en PipeWire, motor Rust e interfaz Iced. Elige entre 10, 15 y 31 bandas y guarda tus ajustes por perfil.
 
-![Perfil Electronic adaptado en 31 bandas con señal de prueba en PipeWire](docs/mixer.png)
+![Interfaz SoundAven con 31 bandas y analizador integrado](docs/mixer.png)
+
+*Interfaz de escritorio renderizada con una señal de prueba sintética.*
 
 [Vista previa experimental en Windows](docs/windows-preview.md).
+
+## Descargas para Linux
+
+La [web de SoundAven](https://soundaven.dev.ar/) ofrece la versión candidata para Linux x86-64 en AppImage, DEB, RPM y TAR.GZ, con sumas SHA-256. Probada en Ubuntu 22.04, Debian 12 y Fedora 43. El instalador de Windows sigue en preparación.
 
 ## Primer inicio (Linux)
 
@@ -40,7 +46,7 @@ La detección usa nombre, descripción y tipo publicados por PipeWire. Algunos d
 
 ## Personalización
 
-El tema predeterminado de SoundAven combina naranja y grafito. Configuración ofrece 35 temas con seis destacados, una galería completa y un editor separado para guardar tu propia paleta de fondo, texto y acento. Guarda los cambios o cancela la vista previa. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --release --locked -- --settings`.
+El tema predeterminado de SoundAven combina naranja y grafito. Configuración organiza los temas y las preferencias generales en una barra lateral izquierda. Elige entre 35 temas; al seleccionar uno o cambiar el idioma se aplica y guarda al instante. El editor separado permite guardar o cancelar una paleta propia. El icono de la barra superior sigue el acento del tema, sin cambiar el icono nativo. El idioma y la paleta se conservan en appearance-v1.json. También puedes abrir esta sección con `cargo run --release --locked -- --settings`.
 
 Haz clic derecho en una banda o pulsa el porcentaje de un efecto para llevarlo a cero. La casilla de efecto recupera su última intensidad durante la sesión. **Recordar al iniciar** escribe los ajustes que se recuperan al abrir SoundAven en $XDG_CONFIG_HOME/timbryx/profile-v1.json (por defecto ~/.config/timbryx). **Deshacer cambios** vuelve a los últimos ajustes seleccionados o guardados.
 
