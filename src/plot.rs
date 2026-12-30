@@ -473,7 +473,7 @@ impl canvas::Program<Msg> for ThemeChip {
             );
             f.fill_text(canvas::Text {
                 content: "SoundAven".into(),
-                position: Point::new(10., 14.),
+                position: Point::new(10., 16.),
                 color: fg,
                 size: 12.into(),
                 align_y: iced::alignment::Vertical::Center,
@@ -482,7 +482,7 @@ impl canvas::Program<Msg> for ThemeChip {
             if width >= 115. {
                 f.fill_text(canvas::Text {
                     content: "EQ".into(),
-                    position: Point::new(width - 10., 14.),
+                    position: Point::new(width - 10., 16.),
                     color: accent,
                     size: 11.into(),
                     align_x: iced::alignment::Horizontal::Right.into(),
@@ -497,9 +497,9 @@ impl canvas::Program<Msg> for ThemeChip {
             {
                 f.fill(
                     &Path::rounded_rectangle(
-                        Point::new(10. + index as f32 * (bar_width + 4.), 40.),
-                        iced::Size::new(bar_width, 5.),
-                        2.5.into(),
+                        Point::new(10. + index as f32 * (bar_width + 4.), 44.),
+                        iced::Size::new(bar_width, 6.),
+                        3.0.into(),
                     ),
                     color,
                 );

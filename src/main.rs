@@ -1295,14 +1295,12 @@ impl App {
         let base: Element<'_, Msg> = container(column![bar, rule::horizontal(1), self.body()])
             .width(Fill)
             .height(Fill)
-            .padding(2)
-            .style(move |t: &Theme| container::Style {
-                background: preview.then(|| t.palette().background.into()),
-                border: iced::Border::default()
-                    .rounded(12)
-                    .width(1.)
-                    .color(t.palette().text.scale_alpha(0.12)),
-                ..Default::default()
+            .style(move |t: &Theme| {
+                if preview {
+                    container::background(t.palette().background)
+                } else {
+                    container::Style::default()
+                }
             })
             .into();
         if let Some(intent) = self.pending_close {
@@ -2201,7 +2199,7 @@ fn palette_tile(
     // labels and swatch widgets. Its colors do not depend on the active theme.
     let sample = canvas(plot::ThemeChip([bg, fg, accent]))
         .width(Fill)
-        .height(58);
+        .height(64);
     button(
         column![
             sample,
@@ -2212,25 +2210,26 @@ fn palette_tile(
             ]
             .align_y(Center),
         ]
-        .spacing(8),
+        .spacing(5),
     )
-    .padding(10)
+    .padding(4)
     .width(Fill)
-    .height(104)
+    .height(94)
     .style(move |theme, status| {
         let palette = theme.palette();
         button::Style {
-            background: Some(theme.extended_palette().background.weak.color.into()),
+            background: (status == button::Status::Hovered)
+                .then(|| palette.text.scale_alpha(0.035).into()),
             text_color: palette.text,
             border: iced::Border::default()
-                .rounded(12)
-                .width(if selected { 2. } else { 1. })
+                .rounded(9)
+                .width(if selected { 1.6 } else { 1. })
                 .color(if selected {
                     palette.primary
                 } else if status == button::Status::Hovered {
-                    palette.primary.scale_alpha(0.65)
+                    palette.primary.scale_alpha(0.45)
                 } else {
-                    palette.text.scale_alpha(0.12)
+                    palette.text.scale_alpha(0.08)
                 }),
             ..Default::default()
         }
