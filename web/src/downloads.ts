@@ -69,6 +69,7 @@ interface Release {
   page: string;
   local?: boolean;
   hosted?: boolean;
+  tag?: string;
 }
 interface Asset {
   name: string;
@@ -136,6 +137,7 @@ async function development(): Promise<Release> {
     },
     local: !hosted,
     hosted,
+    tag: hosted && !Array.isArray(manifest) ? manifest.version : undefined,
     page: releases,
     files: [
       ...files,
@@ -144,7 +146,18 @@ async function development(): Promise<Release> {
   };
 }
 
-function render(platform: string, release?: Release, warning = "") {
+interface DownloadCounts {
+  total: number;
+  versions: Record<string, Record<string, number>>;
+}
+const numberLabel = (value: number) => value.toLocaleString(document.documentElement.lang);
+function countText(value: number) {
+  return value === 1
+    ? t("1 descarga iniciada", "1 download started")
+    : t(numberLabel(value) + " descargas iniciadas", numberLabel(value) + " downloads started");
+}
+
+function render(platform: string, release?: Release, warning = "", stats?: DownloadCounts) {
   const container = document.querySelector("#files")!;
   document.querySelector("#platform")!.textContent = [
     platform,
@@ -159,12 +172,19 @@ function render(platform: string, release?: Release, warning = "") {
     if (download) a.download = download;
     a.textContent = label;
     container.append(a);
+    return a;
   }
   if (warning) container.append(warning);
   if (release) {
     const title = document.createElement("h3");
     title.textContent = release.version;
     container.append(title);
+    if (stats && release.hosted && release.tag) {
+      const summary = document.createElement("small");
+      summary.className = "download-version-count";
+      summary.id = "download-version-count";
+      container.append(summary);
+    }
     let count = 0;
     for (const [suffix, label] of formats()) {
       const file = release.files.find(
@@ -175,11 +195,18 @@ function render(platform: string, release?: Release, warning = "") {
           name.toLowerCase().endsWith(suffix),
       );
       if (!file) continue;
-      link(
+      const entry = link(
         file.url,
         label + " ↓ " + (file.size / 1048576).toFixed(1) + " MiB",
         file.name,
       );
+      if (release.hosted) {
+        entry.dataset.downloadFormat = suffix.slice(1);
+        const badge = document.createElement("small");
+        badge.className = "download-format-count";
+        badge.hidden = true;
+        entry.append(badge);
+      }
       count++;
     }
     const sources = release.files.find((f) => /-appimage-runtime-sources\.tar\.xz$/i.test(f.name));
@@ -210,6 +237,55 @@ function render(platform: string, release?: Release, warning = "") {
 export function setupDownloads(platform: () => string) {
   const dialog = document.querySelector("dialog")!;
   let current: Release | undefined;
+  let stats: DownloadCounts | undefined;
+  let countsLoading = false;
+  let countsChecked = 0;
+  const total = document.createElement("small");
+  total.id = "download-total";
+  total.className = "download-total";
+  total.hidden = true;
+  document.querySelector(".platforms")?.after(total);
+  function reflectCounts() {
+    if (!stats) return;
+    total.hidden = false;
+    total.textContent = countText(stats.total);
+    if (!current?.hosted || !current.tag) return;
+    const values = stats.versions[current.tag] || {};
+    const versionCount = Object.values(values).reduce((sum, count) => sum + count, 0);
+    let summary = document.querySelector<HTMLElement>("#download-version-count");
+    if (!summary) {
+      summary = document.createElement("small");
+      summary.id = "download-version-count";
+      summary.className = "download-version-count";
+      document.querySelector("#files h3")?.after(summary);
+    }
+    summary.textContent = countText(versionCount) + t(" de esta versión", " for this version");
+    document.querySelectorAll<HTMLElement>("#files a[data-download-format]").forEach(entry => {
+      const badge = entry.querySelector<HTMLElement>(".download-format-count");
+      if (badge) {
+        badge.textContent = countText(values[entry.dataset.downloadFormat!] || 0);
+        badge.hidden = false;
+      }
+    });
+  }
+  async function refreshCounts(force = false) {
+    if (countsLoading || document.hidden || (!force && Date.now()-countsChecked < 30000)) return;
+    countsLoading = true;
+    try {
+      const r = await fetch("./api/download-counts", {signal:AbortSignal.timeout(5000)});
+      if (!r.ok) return;
+      const data: DownloadCounts = await r.json();
+      if (!Number.isSafeInteger(data.total) || data.total < 0
+          || !data.versions || typeof data.versions !== "object") return;
+      stats = data;
+      reflectCounts();
+    } catch {
+      // Never block the download dialog or invent a total.
+    } finally {
+      countsLoading = false;
+      countsChecked = Date.now();
+    }
+  }
   let checked = 0;
   let loading = false;
   let failure: "missing" | "network" | undefined;
@@ -239,10 +315,12 @@ export function setupDownloads(platform: () => string) {
         (failure && current && !current.local
           ? t(" Última versión consultada.", " Showing the last known release.")
           : ""),
+      stats,
     );
+    reflectCounts();
   }
   update();
-  document.addEventListener("soundaven-language", update);
+  document.addEventListener("soundaven-language", () => { update(); reflectCounts(); });
   async function refresh() {
     if (loading || document.hidden || Date.now() - checked < 60000) return;
     loading = true;
@@ -264,9 +342,19 @@ export function setupDownloads(platform: () => string) {
     button.addEventListener("click", () => {
       dialog.showModal();
       refresh();
+      void refreshCounts();
     }),
   );
   refresh();
-  document.addEventListener("visibilitychange", refresh);
+  void refreshCounts();
+  // Refresh the displayed total after initiating a download. The counter itself
+  // is written only by the server; a browser click is not a write.
+  dialog.addEventListener("click", (event) => {
+    if (event.target instanceof Element && event.target.closest("a[data-download-format]")) {
+      window.setTimeout(() => void refreshCounts(true), 1800);
+    }
+  });
+  document.addEventListener("visibilitychange", () => { refresh(); void refreshCounts(); });
   window.setInterval(refresh, 5 * 60000);
+  window.setInterval(() => { if (dialog.open) void refreshCounts(); }, 30000);
 }

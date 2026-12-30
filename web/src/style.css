@@ -897,3 +897,80 @@ body:has(#gallery[open]) {
 .windows-availability { display: grid; gap: 5px; border: 1px solid var(--line); padding: 12px; margin: 14px 0; border-radius: 8px; }
 .windows-availability span { font-size: 13px; opacity: .8; }
 .download-os { font-size: 16px; margin: 12px 0 6px; }
+
+/* The navigation stays in flow; only its visual position changes on scroll. */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--paper);
+  transition: transform 220ms cubic-bezier(0.2, 0.75, 0.25, 1);
+}
+.site-header.is-hidden {
+  transform: translateY(-100%);
+}
+.site-header:has(:focus-visible) {
+  transform: none;
+}
+.site-header nav a:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+main > section[id] {
+  scroll-margin-top: 96px;
+}
+@media (max-width: 1030px) {
+  .site-header header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: 70px auto;
+    height: auto;
+  }
+  .site-header .tools {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .site-header nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    gap: clamp(14px, 3.2vw, 28px);
+    overflow-x: auto;
+    scrollbar-width: none;
+    white-space: nowrap;
+    padding: 3px 4px 9px;
+  }
+  .site-header nav::-webkit-scrollbar {
+    display: none;
+  }
+  .site-header nav a {
+    flex: none;
+    padding: 6px 0;
+  }
+  main > section[id] {
+    scroll-margin-top: 123px;
+  }
+}
+@media (max-width: 390px) {
+  .site-header .tools #stars {
+    margin-right: 0;
+    padding-inline: 4px;
+    gap: 3px;
+  }
+  .site-header nav {
+    gap: 13px;
+    font-size: 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-header {
+    transition: none;
+  }
+}
+
+/* Public aggregate download counts. Do not change navigation or file actions. */
+.download-total { display: block; margin: 8px auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.download-version-count { display: block; margin: 4px 0 12px; color: var(--muted); font-size: 12px; }
+#files a .download-format-count { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+#files a .download-format-count[hidden], .download-total[hidden] { display: none; }
