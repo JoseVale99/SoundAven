@@ -105,3 +105,52 @@ fn icon_is_valid_and_contains_brand_colors() {
     assert!(data.as_chunks::<4>().0.iter().any(|p| p[..3] == FG));
     assert!(data.as_chunks::<4>().0.iter().any(|p| p[3] == 0));
 }
+
+#[test]
+fn in_app_mark_recolors_without_replacing_the_native_icon() {
+    use iced::{Font, Pixels, Size, widget::canvas};
+    use iced_core::renderer::{Headless, Style};
+    use iced_runtime::{UserInterface, user_interface::Cache};
+
+    let mut renderer = Renderer::new(Font::DEFAULT, Pixels(16.));
+    let mut cache = Cache::new();
+    let size = Size::new(96., 96.);
+    let mut last = None;
+    for index in [0, 1, 2, 0] {
+        let look = crate::look::Look {
+            colors: crate::look::STYLES[index].1.map(String::from),
+            ..Default::default()
+        };
+        let theme = look.theme().unwrap();
+        let palette = theme.palette();
+        let expected = palette.primary.into_rgba8();
+        let mut ui = UserInterface::build(
+            canvas(Mark(None)).width(96).height(96),
+            size,
+            cache,
+            &mut renderer,
+        );
+        ui.draw(
+            &mut renderer,
+            &theme,
+            &Style {
+                text_color: palette.text,
+            },
+            mouse::Cursor::Unavailable,
+        );
+        let pixels = Headless::screenshot(&mut renderer, Size::new(96, 96), 1., palette.background);
+        assert!(pixels.as_chunks::<4>().0.contains(&expected));
+        if let Some(previous) = last {
+            assert!(!pixels.as_chunks::<4>().0.contains(&previous));
+        }
+        last = Some(expected);
+        cache = ui.into_cache();
+    }
+    assert!(
+        rgba(32)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[..3] == FG)
+    );
+}
