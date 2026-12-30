@@ -181,6 +181,7 @@ enum Msg {
     ExportProfile,
     ProfileTransfer(Result<profiles::Transfer, String>),
     Set(Settings),
+    BandStroke(usize, Option<(usize, i16)>, (usize, i16)),
     Device(String),
     RouteDevice(audio::OutputDevice),
     RouteAutomatic,
@@ -768,6 +769,13 @@ impl App {
                     self.limit_seen = None;
                 } else if let Some(d) = self.device.clone() {
                     self.start_audio(d);
+                }
+            }
+            Msg::BandStroke(count, from, to) => {
+                if count == self.s.gain.len() {
+                    let mut next = self.s;
+                    plot::apply_stroke(&mut next.gain, from, to);
+                    self.update(Msg::Set(next));
                 }
             }
             Msg::Set(s) if s == self.s => {}
@@ -1931,7 +1939,7 @@ impl App {
                         ]
                         .spacing(12)
                         .align_y(Center),
-                        canvas(plot::Curve(s)).width(Fill).height(Fill)
+                        canvas(plot::Curve(s, self.bands)).width(Fill).height(Fill)
                     ]
                     .spacing(5)
                 )
