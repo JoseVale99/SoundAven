@@ -405,16 +405,6 @@ form button {
   height: auto;
   border-radius: inherit;
 }
-.mixer svg {
-  position: absolute;
-  left: 12.9%;
-  top: 4.57%;
-  width: 2.4%;
-  height: auto;
-  aspect-ratio: 1;
-  color: var(--accent-color, #ff6633);
-  transform: translateY(-50%) scaleY(var(--pulse, 1));
-}
 #files h3 {
   margin: 14px 0;
   overflow-wrap: anywhere;

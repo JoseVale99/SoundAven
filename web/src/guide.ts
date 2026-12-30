@@ -14,6 +14,7 @@ const regions = [
   {focus:[225,306,758,255], crop:[215,300,785,270]},
   {focus:[907,620,80,48], crop:[780,608,220,75]},
   {focus:[12,620,894,48], crop:[455,610,456,97]},
+  {focus:[194,158,790,445], crop:[195,162,258,108]},
 ];
 let selected = 0;
 let pending = 0;
@@ -22,7 +23,7 @@ function draw() {
   const scaleX = full.width / 1000;
   const scaleY = full.height / 700;
   const {focus: [x,y,w,h], crop: [cx,cy,cw,ch]} = regions[selected];
-  renderGuide(full);
+  renderGuide(full, selected === 4);
   highlight.style.left = x/10+"%";
   highlight.style.top = y/7+"%";
   highlight.style.width = w/10+"%";
