@@ -76,6 +76,13 @@ pub fn hex(s: &str) -> Option<Color> {
     let x = u32::from_str_radix(h, 16).ok()?;
     Some(Color::from_rgb8((x >> 16) as u8, (x >> 8) as u8, x as u8))
 }
+pub fn preset_colors(index: usize) -> [Color; 3] {
+    static COLORS: std::sync::LazyLock<[[Color; 3]; STYLES.len()]> =
+        std::sync::LazyLock::new(|| {
+            STYLES.map(|(_, colors)| colors.map(|c| hex(c).expect("valid built-in theme")))
+        });
+    COLORS[index]
+}
 fn contrast(a: Color, b: Color) -> f32 {
     let lum = |c: Color| {
         let [r, g, b, _] = c.into_linear();

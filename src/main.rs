@@ -91,6 +91,7 @@ struct App {
     meter: Arc<spectrum::Meter>,
     cursor: usize,
     bands: [f32; spectrum::BANDS],
+    hide_eq_spectrum: bool,
     levels: spectrum::DisplayLevels,
     limit_seen: Option<Instant>,
     status: String,
@@ -103,6 +104,7 @@ struct App {
     theme: std::cell::OnceCell<Theme>,
     names: std::cell::OnceCell<Vec<ProfileChoice>>,
     profile_picker: Option<String>,
+    delete_profile: Option<String>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ProfileChoice {
@@ -174,6 +176,9 @@ enum Msg {
     ProfileSearch(String),
     ProfileSearchSubmit,
     ChooseProfile(String),
+    RequestDeleteProfile(String),
+    CancelDeleteProfile,
+    ConfirmDeleteProfile,
     Menu(bool),
     Bands(usize),
     Store,
@@ -182,6 +187,7 @@ enum Msg {
     ProfileTransfer(Result<profiles::Transfer, String>),
     Set(Settings),
     BandStroke(usize, Option<(usize, i16)>, (usize, i16)),
+    ToggleEqSpectrum,
     Device(String),
     RouteDevice(audio::OutputDevice),
     RouteAutomatic,
@@ -195,7 +201,7 @@ enum Msg {
     Load,
     UndoEdits,
     Tick,
-    Lang,
+    Language(bool),
     Automatic(bool),
     Open,
     Apply,
@@ -500,8 +506,12 @@ impl App {
             Msg::OpenProfilePicker => {
                 self.menu_open = false;
                 self.profile_picker = Some(String::new());
+                self.delete_profile = None;
             }
-            Msg::CloseProfilePicker => self.profile_picker = None,
+            Msg::CloseProfilePicker => {
+                self.profile_picker = None;
+                self.delete_profile = None;
+            }
             Msg::ProfileSearch(query) => {
                 if let Some(current) = &mut self.profile_picker {
                     *current = query.chars().take(100).collect();
@@ -519,7 +529,53 @@ impl App {
             }
             Msg::ChooseProfile(name) => {
                 self.profile_picker = None;
+                self.delete_profile = None;
                 self.update(Msg::Select(name));
+            }
+            Msg::RequestDeleteProfile(name) => {
+                if !profiles::is_factory(&name) && self.bank.contains_key(&name) {
+                    self.delete_profile = Some(name);
+                }
+            }
+            Msg::CancelDeleteProfile => self.delete_profile = None,
+            Msg::ConfirmDeleteProfile => {
+                if let Some(name) = self.delete_profile.take() {
+                    match profiles::delete(&name) {
+                        Ok(bank) => {
+                            self.bank = bank;
+                            self.names.take();
+                            if self.selected.as_deref() == Some(&name) {
+                                self.selected = None;
+                            }
+                            if self.name == name {
+                                self.name.clear();
+                            }
+                            let path = Self::device_profiles_path();
+                            let result = device_profiles::read(&path).and_then(|mut bindings| {
+                                let before = bindings.len();
+                                bindings.retain(|_, n| n != &name);
+                                if before != bindings.len() {
+                                    device_profiles::write(&path, &bindings)?;
+                                }
+                                Ok(bindings)
+                            });
+                            if let Ok(bindings) = result {
+                                self.device_profiles = bindings;
+                                self.device_profile_error = false;
+                            } else {
+                                self.device_profiles.retain(|_, n| n != &name);
+                                self.device_profile_error = true;
+                            }
+                            self.status = if self.look.es {
+                                "Perfil eliminado"
+                            } else {
+                                "Preset deleted"
+                            }
+                            .into();
+                        }
+                        Err(e) => self.status = e.to_string(),
+                    }
+                }
             }
             Msg::Bands(n) => {
                 if matches!(n, 10 | 15 | 31) && self.s.gain.len() != n {
@@ -636,9 +692,20 @@ impl App {
                     d.manual = !on;
                 }
             }
-            Msg::Lang => {
-                if let Some(d) = &mut self.draft {
-                    d.es = !d.es
+            Msg::Language(es) => {
+                if es != self.look.es {
+                    let mut next = self.look.clone();
+                    next.es = es;
+                    match next.save() {
+                        Ok(()) => {
+                            self.look = next;
+                            if let Some(d) = &mut self.draft {
+                                d.es = es;
+                            }
+                            self.status.clear();
+                        }
+                        Err(e) => self.status = e.to_string(),
+                    }
                 }
             }
             Msg::Style(i) => {
@@ -771,6 +838,7 @@ impl App {
                     self.start_audio(d);
                 }
             }
+            Msg::ToggleEqSpectrum => self.hide_eq_spectrum = !self.hide_eq_spectrum,
             Msg::BandStroke(count, from, to) => {
                 if count == self.s.gain.len() {
                     let mut next = self.s;
@@ -1227,12 +1295,14 @@ impl App {
         let base: Element<'_, Msg> = container(column![bar, rule::horizontal(1), self.body()])
             .width(Fill)
             .height(Fill)
-            .style(move |t: &Theme| {
-                if preview {
-                    container::background(t.palette().background)
-                } else {
-                    container::Style::default()
-                }
+            .padding(2)
+            .style(move |t: &Theme| container::Style {
+                background: preview.then(|| t.palette().background.into()),
+                border: iced::Border::default()
+                    .rounded(12)
+                    .width(1.)
+                    .color(t.palette().text.scale_alpha(0.12)),
+                ..Default::default()
             })
             .into();
         if let Some(intent) = self.pending_close {
@@ -1338,20 +1408,75 @@ impl App {
             }
             let selected = self.selected.as_deref() == Some(entry.name.as_str())
                 && self.bank.get(&entry.name) == Some(&self.s);
-            results = results.push(
-                button(
-                    row![
-                        text(entry.to_string()).size(15).width(Fill),
-                        text(if selected { "✓" } else { "" }).size(15)
-                    ]
-                    .align_y(Center)
-                    .spacing(8),
-                )
-                .width(Fill)
-                .padding([9, 10])
-                .style(if selected { action } else { soft })
-                .on_press(Msg::ChooseProfile(entry.name.clone())),
-            );
+            let choose = button(
+                row![
+                    text(entry.to_string()).size(14).width(Fill),
+                    selected.then(|| text("✓").size(14).color(self.palette().primary))
+                ]
+                .align_y(Center)
+                .spacing(8),
+            )
+            .width(Fill)
+            .padding([9, 12])
+            .style(move |theme: &Theme, status| {
+                let palette = theme.palette();
+                let hovered = status == button::Status::Hovered;
+                button::Style {
+                    background: Some(
+                        if selected {
+                            palette.primary.scale_alpha(0.12)
+                        } else if hovered {
+                            palette.text.scale_alpha(0.085)
+                        } else {
+                            theme.extended_palette().background.weak.color
+                        }
+                        .into(),
+                    ),
+                    text_color: palette.text,
+                    border: iced::Border::default()
+                        .rounded(8)
+                        .width(1.)
+                        .color(if selected {
+                            palette.primary
+                        } else {
+                            palette.text.scale_alpha(0.08)
+                        }),
+                    ..Default::default()
+                }
+            })
+            .on_press(Msg::ChooseProfile(entry.name.clone()));
+            let mut row = Row::new().spacing(6).align_y(Center).push(choose);
+            if entry.personal {
+                row = row.push(
+                    tooltip(
+                        button(canvas(plot::TrashIcon).width(17).height(17))
+                            .padding(8)
+                            .style(|theme: &Theme, status| button::Style {
+                                background: Some(
+                                    theme
+                                        .palette()
+                                        .text
+                                        .scale_alpha(if status == button::Status::Hovered {
+                                            0.12
+                                        } else {
+                                            0.045
+                                        })
+                                        .into(),
+                                ),
+                                border: iced::Border::default().rounded(8),
+                                text_color: theme.palette().text,
+                                ..Default::default()
+                            })
+                            .on_press(Msg::RequestDeleteProfile(entry.name.clone())),
+                        text(t("Delete preset", "Eliminar perfil")),
+                        tooltip::Position::Top,
+                    )
+                    .style(container::rounded_box),
+                );
+            } else {
+                row = row.push(Space::new().width(33));
+            }
+            results = results.push(row);
         }
         if count == 0 {
             results = results.push(
@@ -1380,9 +1505,39 @@ impl App {
                 text(format!("{}: {count}", t("Results", "Resultados")))
                     .size(12)
                     .color(self.palette().text.scale_alpha(0.75)),
+                self.delete_profile.as_ref().map(|name| container(
+                    column![
+                        text(format!(
+                            "{} «{}»?",
+                            t("Delete preset", "¿Eliminar perfil"),
+                            name
+                        ))
+                        .size(14),
+                        row![
+                            button(t("Cancel", "Cancelar"))
+                                .style(soft)
+                                .on_press(Msg::CancelDeleteProfile),
+                            button(t("Delete", "Eliminar"))
+                                .style(button::danger)
+                                .on_press(Msg::ConfirmDeleteProfile)
+                        ]
+                        .spacing(8)
+                    ]
+                    .spacing(8)
+                )
+                .padding(9)
+                .width(Fill)
+                .style(container::rounded_box)),
                 scrollable(results)
+                    .direction(scrollable::Direction::Vertical(
+                        scrollable::Scrollbar::new()
+                            .width(5)
+                            .scroller_width(5)
+                            .spacing(8)
+                    ))
                     .height(iced::Length::Fixed(300.))
                     .width(Fill),
+                (!self.status.is_empty()).then(|| text(&self.status).size(12)),
                 row![
                     text(t("★ Personal presets", "★ Perfiles personales"))
                         .size(12)
@@ -1499,11 +1654,9 @@ impl App {
                 for group in indices.chunks(3) {
                     let mut cards = Row::new().spacing(12);
                     for &i in group {
-                        let (name, colors) = STYLES[i];
+                        let (name, _) = STYLES[i];
                         let selected = active == Some(i);
-                        let bg = look::hex(colors[0]).unwrap();
-                        let accent = look::hex(colors[2]).unwrap();
-                        let fg = look::hex(colors[1]).unwrap();
+                        let [bg, fg, accent] = look::preset_colors(i);
                         cards = cards.push(
                             palette_tile(name, bg, fg, accent, selected).on_press(Msg::Style(i)),
                         );
@@ -1559,14 +1712,13 @@ impl App {
                 column![
                     row![
                         text(t("Appearance", "Apariencia")).size(28).width(Fill),
-                        button(if d.es {
-                            "Español / EN"
-                        } else {
-                            "English / ES"
-                        })
-                        .style(soft)
+                        pick_list(
+                            ["Español", "English"],
+                            Some(if d.es { "Español" } else { "English" }),
+                            |lang| Msg::Language(lang == "Español")
+                        )
                         .padding([8, 12])
-                        .on_press(Msg::Lang)
+                        .width(128)
                     ]
                     .align_y(Center),
                     self.custom_theme.then(|| button(t(
@@ -1920,6 +2072,10 @@ impl App {
                         row![
                             text(t("Bands", "Bandas")).size(15),
                             modes,
+                            button(text(t("Spectrum", "Espectro")).size(12))
+                                .style(if self.hide_eq_spectrum { soft } else { action })
+                                .padding([5, 8])
+                                .on_press(Msg::ToggleEqSpectrum),
                             Space::new().width(Fill),
                             text(format!("Pre  {:+} dB", s.pre)).size(14),
                             slider(-12..=12, s.pre, move |pre| Msg::Set(Settings { pre, ..s }))
@@ -1939,7 +2095,7 @@ impl App {
                         ]
                         .spacing(12)
                         .align_y(Center),
-                        canvas(plot::Curve(s, self.bands)).width(Fill).height(Fill)
+                        canvas(plot::Curve(s, if self.hide_eq_spectrum { [0.; spectrum::BANDS] } else { self.bands })).width(Fill).height(Fill)
                     ]
                     .spacing(5)
                 )
@@ -2041,32 +2197,11 @@ fn palette_tile(
     accent: iced::Color,
     selected: bool,
 ) -> Button<'static, Msg> {
-    let swatch = |color: iced::Color| {
-        container(Space::new().width(Fill).height(7)).style(move |_: &Theme| container::Style {
-            background: Some(color.into()),
-            border: iced::Border::default().rounded(4),
-            ..Default::default()
-        })
-    };
-    let sample = container(
-        column![
-            row![
-                text("SoundAven").size(12).color(fg),
-                Space::new().width(Fill),
-                text("EQ").size(12).color(accent),
-            ],
-            row![swatch(accent), swatch(fg), swatch(accent.scale_alpha(0.45))].spacing(4),
-        ]
-        .spacing(10),
-    )
-    .padding(10)
-    .width(Fill)
-    .height(58)
-    .style(move |_| container::Style {
-        background: Some(bg.into()),
-        border: iced::Border::default().rounded(7),
-        ..Default::default()
-    });
+    // Single cached canvas per static preview instead of a nested tree of
+    // labels and swatch widgets. Its colors do not depend on the active theme.
+    let sample = canvas(plot::ThemeChip([bg, fg, accent]))
+        .width(Fill)
+        .height(58);
     button(
         column![
             sample,
@@ -2685,6 +2820,10 @@ mod tests {
             panic!("second import failed");
         };
         assert_eq!(name, "Rock (3)");
+        assert!(profiles::delete("Rock").is_err());
+        let bank = profiles::delete("Rock (3)").unwrap();
+        assert!(!bank.contains_key("Rock (3)"));
+        assert!(bank.contains_key("Rock") && bank.contains_key("Rock (2)"));
         std::fs::write(&shared, b"{\"format\":\"other\"}").unwrap();
         assert!(profiles::import_file(&shared).is_err());
         std::fs::write(&shared, vec![b' '; 65537]).unwrap();
@@ -2693,7 +2832,12 @@ mod tests {
         a.update(Msg::Open);
         a.update(Msg::Style(3));
         a.update(Msg::Color(2, "#66AAFF".into()));
-        a.update(Msg::Lang);
+        let original_language = a.look.es;
+        a.update(Msg::Language(!original_language));
+        assert_eq!(Look::load().es, !original_language);
+        assert_eq!(a.draft.as_ref().unwrap().es, !original_language);
+        // Applying language does not save the draft palette.
+        assert_eq!(Look::load().colors, a.look.colors);
         a.update(Msg::Automatic(false));
         a.update(Msg::Apply);
         assert!(a.draft.is_none());

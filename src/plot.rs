@@ -16,6 +16,12 @@ pub struct CurveState {
 fn gain(y: f32, h: f32) -> i16 {
     (((h / 2. - y) * 24. / (h - 60.).max(1.)).round() as i16).clamp(-12, 12)
 }
+fn plot_left(width: f32) -> f32 {
+    34.0_f32.min(width * 0.12)
+}
+fn plot_width(width: f32) -> f32 {
+    (width - plot_left(width) - 8.).max(1.)
+}
 fn band_at(x: f32, width: f32, count: usize) -> usize {
     ((x / width.max(1.) * count as f32) as usize).min(count - 1)
 }
@@ -60,7 +66,11 @@ impl canvas::Program<Msg> for Curve {
             }
             ButtonPressed(Button::Left | Button::Right) => {
                 let p = c.position_in(b)?;
-                let index = band_at(p.x, b.width, self.0.gain.len());
+                let index = band_at(
+                    p.x - plot_left(b.width),
+                    plot_width(b.width),
+                    self.0.gain.len(),
+                );
                 let reset = matches!(e, ButtonPressed(Button::Right));
                 let value = if reset { 0 } else { gain(p.y, b.height) };
                 if !reset {
@@ -75,7 +85,11 @@ impl canvas::Program<Msg> for Curve {
                 let previous = state.drag?;
                 let p = c.position()?;
                 let next = (
-                    band_at(p.x - b.x, b.width, self.0.gain.len()),
+                    band_at(
+                        p.x - b.x - plot_left(b.width),
+                        plot_width(b.width),
+                        self.0.gain.len(),
+                    ),
                     gain(p.y - b.y, b.height),
                 );
                 if previous == next {
@@ -115,93 +129,150 @@ impl canvas::Program<Msg> for Curve {
         if state.key.replace(key) != key {
             state.geometry.clear();
         }
-        // Dynamic spectrum is a separate geometry, so every audio tick does
-        // not invalidate the static controls and frequency-label cache.
+        let left = plot_left(b.width);
+        let width = plot_width(b.width);
+        let top = 30.;
+        let height = (b.height - 60.).max(1.);
+        let bottom = top + height;
         let mut spectrum = Frame::new(r, b.size());
-        let plot_height = (b.height - 60.).max(1.);
-        let step = b.width / self.1.len() as f32;
+        spectrum.fill(
+            &Path::rounded_rectangle(
+                Point::new(left, top),
+                iced::Size::new(width, height),
+                8.0.into(),
+            ),
+            p.background.scale_alpha(0.45),
+        );
+        // Dynamic analyzer layer remains separate from static grid and controls.
+        let step = width / self.1.len() as f32;
         for (index, &amplitude) in self.1.iter().enumerate() {
             let strength = (1. + amplitude.max(1e-4).log10() / 4.).clamp(0., 1.);
-            let height = strength * plot_height;
-            if height > 1. {
-                spectrum.fill_rectangle(
-                    Point::new((index as f32 + 0.18) * step, b.height - 30. - height),
-                    iced::Size::new(step * 0.64, height),
-                    p.primary.scale_alpha(0.18),
+            let bar_height = strength * height;
+            let size = iced::Size::new(step * 0.58, bar_height);
+            if bar_height > 1. {
+                let position = Point::new(left + (index as f32 + 0.21) * step, bottom - bar_height);
+                let gradient =
+                    canvas::gradient::Linear::new(position, Point::new(position.x, bottom))
+                        .add_stop(0., p.primary.scale_alpha(0.33))
+                        .add_stop(1., p.primary.scale_alpha(0.055));
+                spectrum.fill(
+                    &Path::rounded_rectangle(
+                        position,
+                        size,
+                        (size.width / 2.).min(3.).min(bar_height / 2.).into(),
+                    ),
+                    gradient,
                 );
             }
         }
         vec![
             spectrum.into_geometry(),
             state.geometry.draw(r, b.size(), |f| {
-                let h = b.height;
                 let n = self.0.gain.len();
+                let center = top + height / 2.;
                 let point = |i: usize| {
                     Point::new(
-                        (i as f32 + 0.5) * b.width / n as f32,
-                        h / 2. - self.0.gain[i] as f32 * (h - 60.) / 24.,
+                        left + (i as f32 + 0.5) * width / n as f32,
+                        center - self.0.gain[i] as f32 * height / 24.,
                     )
                 };
                 let line = |a, b| Path::line(a, b);
-                let grid = Stroke::default().with_color(p.text.scale_alpha(0.13));
                 for db in [-12., -6., 0., 6., 12.] {
-                    let y = h / 2. - db * (h - 60.) / 24.;
-                    f.stroke(&line(Point::new(0., y), Point::new(b.width, y)), grid);
+                    let y = center - db * height / 24.;
+                    let color = p.text.scale_alpha(if db == 0. { 0.28 } else { 0.08 });
+                    f.stroke(
+                        &line(Point::new(left, y), Point::new(left + width, y)),
+                        Stroke::default().with_color(color),
+                    );
+                    f.fill_text(canvas::Text {
+                        content: if db == 0. {
+                            "0".into()
+                        } else {
+                            format!("{db:+.0}")
+                        },
+                        position: Point::new(left - 8., y),
+                        color: p.text.scale_alpha(0.62),
+                        size: 10.into(),
+                        align_x: iced::alignment::Horizontal::Right.into(),
+                        align_y: iced::alignment::Vertical::Center,
+                        ..Default::default()
+                    });
                 }
-                let curve = Path::new(|path| {
-                    path.move_to(point(0));
+                // Thin guides behind a continuous, gently rounded response line.
+                for i in 0..n {
+                    let x = point(i).x;
+                    f.stroke(
+                        &line(Point::new(x, top), Point::new(x, bottom)),
+                        Stroke::default().with_color(p.text.scale_alpha(0.06)),
+                    );
+                }
+                let trace = |path: &mut canvas::path::Builder| {
+                    path.move_to(Point::new(left, point(0).y));
+                    path.line_to(point(0));
                     for i in 1..n {
                         let a = point(i - 1);
                         let b = point(i);
-                        for step in 1..=8 {
-                            let t = step as f32 / 8.;
-                            let eased = t * t * (3. - 2. * t);
-                            path.line_to(Point::new(
-                                a.x + t * (b.x - a.x),
-                                a.y + eased * (b.y - a.y),
-                            ));
-                        }
+                        let mid = (a.x + b.x) / 2.;
+                        path.bezier_curve_to(Point::new(mid, a.y), Point::new(mid, b.y), b);
                     }
+                    path.line_to(Point::new(left + width, point(n - 1).y));
+                };
+                let fill = Path::new(|path| {
+                    trace(path);
+                    path.line_to(Point::new(left + width, bottom));
+                    path.line_to(Point::new(left, bottom));
+                    path.close();
                 });
-                for (width, alpha) in [(9., 0.07), (2., 0.92)] {
-                    f.stroke(
-                        &curve,
-                        Stroke::default()
-                            .with_width(width)
-                            .with_color(p.primary.scale_alpha(alpha)),
-                    );
-                }
+                f.fill(
+                    &fill,
+                    canvas::gradient::Linear::new(Point::new(left, top), Point::new(left, bottom))
+                        .add_stop(0., p.primary.scale_alpha(0.19))
+                        .add_stop(1., p.primary.scale_alpha(0.015)),
+                );
+                f.stroke(
+                    &Path::new(trace),
+                    Stroke::default().with_width(2.1).with_color(p.primary),
+                );
+                let cell = width / n as f32;
+                let radius = (cell * 0.23).clamp(2.5, 4.5);
                 for (i, hz) in self.0.gain.hz().iter().enumerate() {
                     let a = point(i);
-                    f.stroke(&line(Point::new(a.x, 25.), Point::new(a.x, h - 26.)), grid);
                     let label = if *hz >= 1000 {
                         format!("{}k", *hz as f32 / 1000.)
                     } else {
                         hz.to_string()
                     };
-                    for (content, y) in [
-                        (label, h - if n == 31 && i % 2 == 1 { 7. } else { 20. }),
-                        (format!("{:+}", self.0.gain[i]), a.y - 16.),
-                    ] {
+                    // Stagger frequency labels for 31-band view rather than shrinking all text.
+                    f.fill_text(canvas::Text {
+                        content: label,
+                        position: Point::new(
+                            a.x,
+                            bottom + if n == 31 && i % 2 == 1 { 21. } else { 10. },
+                        ),
+                        color: p.text.scale_alpha(0.75),
+                        size: if n == 31 { 9.into() } else { 11.into() },
+                        align_x: iced::alignment::Horizontal::Center.into(),
+                        align_y: iced::alignment::Vertical::Center,
+                        ..Default::default()
+                    });
+                    if n != 31 || self.0.gain[i] != 0 {
+                        let y = if a.y - 14. < top {
+                            a.y + 14.
+                        } else {
+                            a.y - 13.
+                        };
                         f.fill_text(canvas::Text {
-                            content,
+                            content: format!("{:+}", self.0.gain[i]),
                             position: Point::new(a.x, y),
                             color: p.text,
-                            size: if n == 31 { 10.into() } else { 12.into() },
+                            size: if n == 31 { 9.into() } else { 11.into() },
                             align_x: iced::alignment::Horizontal::Center.into(),
                             align_y: iced::alignment::Vertical::Center,
                             ..Default::default()
                         });
                     }
-                }
-                for i in 0..n {
-                    for (rad, color) in [
-                        (11., p.primary.scale_alpha(0.12)),
-                        (6., p.primary),
-                        (3., p.background),
-                    ] {
-                        f.fill(&Path::circle(point(i), rad), color)
-                    }
+                    f.fill(&Path::circle(a, radius + 1.5), p.background);
+                    f.fill(&Path::circle(a, radius), p.primary);
                 }
             }),
         ]
@@ -338,6 +409,100 @@ impl canvas::Program<Msg> for Spectrum {
                 frame.fill(&bars, gradient);
             } else {
                 frame.fill(&bars, accent);
+            }
+        })
+    }
+}
+
+// Portable icon drawn from paths, independent of system emoji fonts.
+pub struct TrashIcon;
+impl canvas::Program<Msg> for TrashIcon {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let path = Path::new(|p| {
+            p.move_to(Point::new(2., 4.));
+            p.line_to(Point::new(15., 4.));
+            p.move_to(Point::new(5., 4.));
+            p.line_to(Point::new(6., 2.));
+            p.line_to(Point::new(11., 2.));
+            p.line_to(Point::new(12., 4.));
+            p.move_to(Point::new(4., 4.));
+            p.line_to(Point::new(5., 15.));
+            p.line_to(Point::new(12., 15.));
+            p.line_to(Point::new(13., 4.));
+            for x in [7., 10.] {
+                p.move_to(Point::new(x, 7.));
+                p.line_to(Point::new(x, 12.));
+            }
+        });
+        f.stroke(
+            &path,
+            Stroke::default()
+                .with_width(1.5)
+                .with_color(theme.palette().text.scale_alpha(0.78)),
+        );
+        vec![f.into_geometry()]
+    }
+}
+
+pub struct ThemeChip(pub [iced::Color; 3]);
+impl canvas::Program<Msg> for ThemeChip {
+    type State = PlotCache<[iced::Color; 3]>;
+    fn draw(
+        &self,
+        state: &Self::State,
+        renderer: &Renderer,
+        _: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let [bg, fg, accent] = self.0;
+        state.draw(self.0, renderer, bounds, |f| {
+            let width = bounds.width;
+            f.fill(
+                &Path::rounded_rectangle(Point::ORIGIN, bounds.size(), 7.0.into()),
+                bg,
+            );
+            f.fill_text(canvas::Text {
+                content: "SoundAven".into(),
+                position: Point::new(10., 14.),
+                color: fg,
+                size: 12.into(),
+                align_y: iced::alignment::Vertical::Center,
+                ..Default::default()
+            });
+            if width >= 115. {
+                f.fill_text(canvas::Text {
+                    content: "EQ".into(),
+                    position: Point::new(width - 10., 14.),
+                    color: accent,
+                    size: 11.into(),
+                    align_x: iced::alignment::Horizontal::Right.into(),
+                    align_y: iced::alignment::Vertical::Center,
+                    ..Default::default()
+                });
+            }
+            let bar_width = ((width - 28.) / 3.).max(1.);
+            for (index, color) in [accent, fg, accent.scale_alpha(0.45)]
+                .into_iter()
+                .enumerate()
+            {
+                f.fill(
+                    &Path::rounded_rectangle(
+                        Point::new(10. + index as f32 * (bar_width + 4.), 40.),
+                        iced::Size::new(bar_width, 5.),
+                        2.5.into(),
+                    ),
+                    color,
+                );
             }
         })
     }
