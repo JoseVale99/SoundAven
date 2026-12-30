@@ -114,6 +114,15 @@ fn remembered_physical_endpoint_survives_restart_and_can_be_replaced() {
 /// Match the actual PnP parent, not a mutable/localized endpoint label.
 /// A third-party endpoint must never be captured automatically.
 pub fn is_soundaven_endpoint(id: &str) -> bool {
+    matches_endpoint(id, "ROOT\\SOUNDAVEN_AUDIO", "SoundAvenAudio")
+}
+
+#[cfg(test)]
+pub fn is_vbcable_endpoint(id: &str) -> bool {
+    matches_endpoint(id, "VBAudioVACWDM", "VBAudioVACMME")
+}
+
+fn matches_endpoint(id: &str, hardware_id: &str, service: &str) -> bool {
     use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
         CM_DRP_HARDWAREID, CM_DRP_SERVICE, CM_Get_DevNode_Registry_PropertyW, CM_Get_Parent,
         CM_Locate_DevNodeW, CR_SUCCESS,
@@ -158,12 +167,8 @@ pub fn is_soundaven_endpoint(id: &str) -> bool {
     for _ in 0..8 {
         let ids = property(node, CM_DRP_HARDWAREID);
         let services = property(node, CM_DRP_SERVICE);
-        if ids
-            .iter()
-            .any(|s| s.eq_ignore_ascii_case("ROOT\\SOUNDAVEN_AUDIO"))
-            && services
-                .iter()
-                .any(|s| s.eq_ignore_ascii_case("SoundAvenAudio"))
+        if ids.iter().any(|s| s.eq_ignore_ascii_case(hardware_id))
+            && services.iter().any(|s| s.eq_ignore_ascii_case(service))
         {
             return true;
         }

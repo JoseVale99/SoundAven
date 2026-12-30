@@ -241,14 +241,29 @@ fn native_endpoint_carries_two_independent_streams() {
         "SOUNDAVEN-LAB"
     );
     assert_eq!(std::env::var("SOUNDAVEN_NATIVE_LAB").as_deref(), Ok("1"));
-    assert!(
-        std::env::var_os("SOUNDAVEN_WINDOWS_SOURCE").is_none(),
-        "Never substitute another virtual driver"
-    );
     let _com = Com::open().unwrap();
     let en = DeviceEnumerator::new().unwrap();
-    let own = select_source(endpoints(&en).unwrap(), None).unwrap();
-    assert!(own.own);
+    let compat = std::env::var("SOUNDAVEN_LAB_VBCABLE").as_deref() == Ok("1");
+    let own = if compat {
+        let id = std::env::var("SOUNDAVEN_WINDOWS_SOURCE")
+            .expect("Explicit isolated VB-CABLE endpoint ID");
+        assert!(
+            windows_devices::is_vbcable_endpoint(&id),
+            "Require actual VBAudioVACWDM + VBAudioVACMME service"
+        );
+        let chosen = select_source(endpoints(&en).unwrap(), Some(&id)).unwrap();
+        assert!(!chosen.own);
+        eprintln!("Verifying unchanged VB-CABLE compatibility route, not the native driver");
+        chosen
+    } else {
+        assert!(
+            std::env::var_os("SOUNDAVEN_WINDOWS_SOURCE").is_none(),
+            "Never substitute another virtual driver in native test"
+        );
+        let chosen = select_source(endpoints(&en).unwrap(), None).unwrap();
+        assert!(chosen.own);
+        chosen
+    };
     let output = outputs(&en)
         .unwrap()
         .into_iter()
