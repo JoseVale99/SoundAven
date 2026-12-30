@@ -84,3 +84,7 @@ La barra superior incluye cerrar, minimizar y maximizar/restaurar a la izquierda
 ## Instaladores locales y rendimiento
 
 Los paquetes de desarrollo para Linux x86-64 se generan en `target/dist`. [Guía de empaquetado](packaging/README.md) · [Pruebas de Wayland, audio y rendimiento](docs/status.md). Los paquetes de compatibilidad requieren glibc 2.35 o posterior y PipeWire.
+
+### Inicio con la sesión
+
+Los paquetes DEB y RPM arrancan SoundAven en la bandeja al iniciar sesión. En AppImage y el archivo portátil, abre la aplicación por primera vez desde una ubicación permanente. En **Configuración → General → Iniciar SoundAven al iniciar sesión** puedes desactivarlo o volver a activarlo. Si abres otra vez la aplicación, se muestra el mezclador existente sin iniciar otro motor. No habilites a la vez el servicio systemd independiente. Para Windows se prepara el mismo modo de segundo plano; el instalador queda pendiente de la validación del controlador.

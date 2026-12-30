@@ -97,6 +97,7 @@ pub fn start(state: State) -> (Updates, Task<Msg>) {
                     Ok(handle) => handle,
                     Err(e) => {
                         eprintln!("Tray: {e}");
+                        let _ = out.send(Event::Lost).await;
                         return;
                     }
                 };

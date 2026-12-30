@@ -1,5 +1,8 @@
+#![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
+mod autostart;
 mod brand;
 mod device_profiles;
+mod instance;
 mod plot;
 mod profiles;
 #[cfg(target_os = "linux")]
@@ -77,6 +80,9 @@ struct App {
     devices: Vec<String>,
     scanning: bool,
     startup_pending: bool,
+    background_since: Option<Instant>,
+    instance_request: Option<std::path::PathBuf>,
+    autostart_enabled: bool,
     scan_error: Option<String>,
     routed: Option<String>,
     last_routed: Option<String>,
@@ -205,6 +211,8 @@ enum Msg {
     Tick,
     Language(bool),
     Automatic(bool),
+    Autostart(bool),
+    SessionPoll,
     Open,
     Apply,
     Cancel,
@@ -307,6 +315,7 @@ impl App {
     fn new() -> Self {
         let mut a = Self::default();
         a.look = Look::load();
+        a.autostart_enabled = autostart::enabled();
         a.bank = profiles::read().unwrap_or_else(|_| profiles::factory());
         match device_profiles::read(&Self::device_profiles_path()) {
             Ok(bindings) => a.device_profiles = bindings,
@@ -492,7 +501,11 @@ impl App {
             self.menu_open = false;
         }
         match m {
-            Msg::Window(_) | Msg::Tray(_) | Msg::Focused(_) | Msg::CloseChoice(_) => {}
+            Msg::Window(_)
+            | Msg::Tray(_)
+            | Msg::Focused(_)
+            | Msg::CloseChoice(_)
+            | Msg::SessionPoll => {}
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             Msg::Media(player) => {
                 self.media_generation = self.media_generation.wrapping_add(1);
@@ -703,6 +716,13 @@ impl App {
                     }
                 }
             }
+            Msg::Autostart(on) => match autostart::set(on) {
+                Ok(()) => {
+                    self.autostart_enabled = on;
+                    self.status.clear();
+                }
+                Err(e) => self.status = e.to_string(),
+            },
             Msg::Automatic(on) => {
                 let mut next = self.look.clone();
                 next.manual = !on;
@@ -1054,6 +1074,7 @@ impl App {
     fn show(&mut self) -> Task<Msg> {
         // Wayland has no xdg_toplevel.unset_minimized. Recreate only the surface.
         self.menu_open = false;
+        self.background_since = None;
         let old = if std::mem::take(&mut self.minimized)
             && std::env::var_os("WAYLAND_DISPLAY").is_some()
         {
@@ -1082,13 +1103,20 @@ impl App {
             bypass: self.s.bypass,
         }
     }
-    fn boot() -> (Self, Task<Msg>) {
+    fn boot(background: bool, request: std::path::PathBuf) -> (Self, Task<Msg>) {
         let mut app = Self::new();
         let (updates, tray) = tray::start(app.tray_state());
         app.updates = Some(updates);
         app.scanning = true;
         let scan = Task::perform(async { audio::devices() }, Msg::Outputs);
-        let task = Task::batch([app.show(), tray, scan]);
+        app.instance_request = Some(request);
+        let window = if background {
+            app.background_since = Some(Instant::now());
+            Task::none()
+        } else {
+            app.show()
+        };
+        let task = Task::batch([window, tray, scan]);
         (app, task)
     }
     fn dispatch(&mut self, m: Msg) -> Task<Msg> {
@@ -1117,6 +1145,7 @@ impl App {
                     | Msg::Resized(_)
                     | Msg::Focused(_)
                     | Msg::Outputs(_)
+                    | Msg::SessionPoll
                     | Msg::ProfileTransfer(_)
                     | Msg::Tray(Event::Ready | Event::Lost | Event::Show)
             )
@@ -1202,7 +1231,31 @@ impl App {
                 }
             }
             Msg::Focused(id) if self.window == Some(id) => self.minimized = false,
-            Msg::Tray(Event::Ready) => self.tray_ready = true,
+            Msg::SessionPoll => {
+                if let Some(request) = self
+                    .instance_request
+                    .as_deref()
+                    .and_then(instance::take_request)
+                {
+                    if request == instance::Request::Settings {
+                        self.update(Msg::Open);
+                    }
+                    return self.show();
+                }
+                // A desktop without a working notification area must not hide
+                // the only way to control the equalizer indefinitely.
+                if !self.tray_ready
+                    && self
+                        .background_since
+                        .is_some_and(|t| t.elapsed() >= Duration::from_secs(5))
+                {
+                    return self.show();
+                }
+            }
+            Msg::Tray(Event::Ready) => {
+                self.tray_ready = true;
+                self.background_since = None;
+            }
             Msg::Tray(Event::Lost) => {
                 self.tray_ready = false;
                 if self.window.is_none() {
@@ -2171,7 +2224,31 @@ fn recent_signal(seen: Instant, now: Instant) -> bool {
 
 fn main() -> iced::Result {
     let mut args = std::env::args().skip(1);
-    match args.next().as_deref() {
+    let mode = args.next();
+    #[cfg(target_os = "windows")]
+    if matches!(
+        mode.as_deref(),
+        Some(
+            "--devices"
+                | "--windows-endpoints"
+                | "--service"
+                | "--register-autostart"
+                | "--unregister-autostart"
+        )
+    ) {
+        // The graphical/login launch must never open a console. Preserve
+        // inherited pipes for diagnostics, or attach the invoking terminal.
+        use windows_sys::Win32::System::Console::{
+            ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+        };
+        unsafe {
+            let stdout = GetStdHandle(STD_OUTPUT_HANDLE);
+            if stdout.is_null() || stdout == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+                let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+            }
+        }
+    }
+    match mode.as_deref() {
         Some("--service") => {
             if let Err(e) = service::serve(args.next()) {
                 eprintln!("{e}");
@@ -2208,87 +2285,122 @@ fn main() -> iced::Result {
             }
             return Ok(());
         }
-        None | Some("--settings") => {}
+        Some("--register-autostart" | "--unregister-autostart") => {
+            if let Err(e) = autostart::set(mode.as_deref() == Some("--register-autostart")) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+            return Ok(());
+        }
+        None | Some("--settings" | "--background") => {}
         _ => {
-            eprintln!("timbryx [--settings | --devices | --service [NODE]]");
+            eprintln!(
+                "timbryx [--settings | --background | --register-autostart | --unregister-autostart | --devices | --service [NODE]]"
+            );
             std::process::exit(2)
         }
     }
-    iced::daemon(App::boot, App::dispatch, App::view)
-        .title("SoundAven")
-        .theme(|a: &App, _: window::Id| a.theme().clone())
-        .subscription(|app: &App| {
-            // Let static menus and theme previews sleep. The audio engine
-            // consumes settings independently of the window and meter.
-            let meter = if app.worker.is_some() {
-                iced::time::every(Duration::from_millis(if app.showing_meter() {
-                    if app.levels.signal_seen.is_some() {
-                        40
-                    } else {
-                        80
-                    }
+    let background = mode.as_deref() == Some("--background");
+    let activation = if background {
+        None
+    } else if mode.as_deref() == Some("--settings") {
+        Some(instance::Request::Settings)
+    } else {
+        Some(instance::Request::Show)
+    };
+    let primary = match instance::acquire(path().parent().unwrap(), activation) {
+        Ok(Some(primary)) => primary,
+        Ok(None) => return Ok(()),
+        Err(error) => {
+            eprintln!("SoundAven: {error}");
+            std::process::exit(1);
+        }
+    };
+    if !background && let Err(error) = autostart::initialize() {
+        eprintln!("SoundAven startup registration: {error}");
+    }
+    let request = primary.request.clone();
+    iced::daemon(
+        move || App::boot(background, request.clone()),
+        App::dispatch,
+        App::view,
+    )
+    .title("SoundAven")
+    .theme(|a: &App, _: window::Id| a.theme().clone())
+    .subscription(|app: &App| {
+        // Let static menus and theme previews sleep. The audio engine
+        // consumes settings independently of the window and meter.
+        let meter = if app.worker.is_some() {
+            iced::time::every(Duration::from_millis(if app.showing_meter() {
+                if app.levels.signal_seen.is_some() {
+                    40
                 } else {
-                    500
-                }))
-                .map(|_| Msg::Tick)
-            } else if app.window.is_some()
+                    80
+                }
+            } else {
+                500
+            }))
+            .map(|_| Msg::Tick)
+        } else if app.startup_pending
+            || (app.window.is_some()
                 && !app.minimized
                 && app.draft.is_none()
                 && !app.menu_open
-                && app.profile_picker.is_none()
-            {
-                iced::time::every(Duration::from_secs(3)).map(|_| Msg::Scan)
+                && app.profile_picker.is_none())
+        {
+            iced::time::every(Duration::from_secs(3)).map(|_| Msg::Scan)
+        } else {
+            iced::Subscription::none()
+        };
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        let media = iced::Subscription::batch([
+            media::subscription(),
+            // Iced changes the hovered slider without a pointer release for these inputs.
+            if app.showing_meter() && app.player.is_some() {
+                iced::event::listen_with(|event, status, _| {
+                    use iced::Event::{Keyboard, Mouse};
+                    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+                    (status == iced::event::Status::Captured
+                        && matches!(
+                            event,
+                            Mouse(iced::mouse::Event::WheelScrolled { .. })
+                                | Keyboard(KeyPressed {
+                                    key: Key::Named(Named::ArrowUp | Named::ArrowDown),
+                                    ..
+                                })
+                        ))
+                    .then_some(())
+                })
+                .with(app.media_generation)
+                .map(|(generation, ())| Msg::Seek(generation))
             } else {
                 iced::Subscription::none()
-            };
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
-            let media = iced::Subscription::batch([
-                media::subscription(),
-                // Iced changes the hovered slider without a pointer release for these inputs.
-                if app.showing_meter() && app.player.is_some() {
-                    iced::event::listen_with(|event, status, _| {
-                        use iced::Event::{Keyboard, Mouse};
-                        use iced::keyboard::{Event::KeyPressed, Key, key::Named};
-                        (status == iced::event::Status::Captured
-                            && matches!(
-                                event,
-                                Mouse(iced::mouse::Event::WheelScrolled { .. })
-                                    | Keyboard(KeyPressed {
-                                        key: Key::Named(Named::ArrowUp | Named::ArrowDown),
-                                        ..
-                                    })
-                            ))
-                        .then_some(())
-                    })
-                    .with(app.media_generation)
-                    .map(|(generation, ())| Msg::Seek(generation))
-                } else {
-                    iced::Subscription::none()
-                },
-                // Audio ticks already refresh the timeline while the engine is running.
-                if app.worker.is_none()
-                    && app.showing_meter()
-                    && app.player.as_ref().is_some_and(|p| p.advancing())
-                {
-                    iced::time::every(Duration::from_millis(500)).map(|_| Msg::MediaClock)
-                } else {
-                    iced::Subscription::none()
-                },
-            ]);
-            #[cfg(not(any(target_os = "linux", target_os = "windows")))]
-            let media = iced::Subscription::none();
-            iced::Subscription::batch([
-                meter,
-                media,
-                window::events().filter_map(|(id, event)| match event {
-                    window::Event::Resized(size) => Some(Msg::Resized(size.height)),
-                    window::Event::Focused => Some(Msg::Focused(id)),
-                    window::Event::CloseRequested => Some(Msg::Window(Win::Close)),
-                    _ => None,
-                }),
-            ])
-        })
-        .run()
+            },
+            // Audio ticks already refresh the timeline while the engine is running.
+            if app.worker.is_none()
+                && app.showing_meter()
+                && app.player.as_ref().is_some_and(|p| p.advancing())
+            {
+                iced::time::every(Duration::from_millis(500)).map(|_| Msg::MediaClock)
+            } else {
+                iced::Subscription::none()
+            },
+        ]);
+        #[cfg(not(any(target_os = "linux", target_os = "windows")))]
+        let media = iced::Subscription::none();
+        iced::Subscription::batch([
+            meter,
+            media,
+            iced::time::every(Duration::from_secs(1)).map(|_| Msg::SessionPoll),
+            window::events().filter_map(|(id, event)| match event {
+                window::Event::Resized(size) => Some(Msg::Resized(size.height)),
+                window::Event::Focused => Some(Msg::Focused(id)),
+                window::Event::CloseRequested => Some(Msg::Window(Win::Close)),
+                _ => None,
+            }),
+        ])
+    })
+    .run()
 }
 
 #[cfg(test)]
