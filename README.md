@@ -94,6 +94,10 @@ Drag a point up or down within ±12 dB. Right-click to zero it. Switching modes 
 
 Profiles, session and appearance live in presets-v1.json, profile-v1.json and appearance-v1.json under `$XDG_CONFIG_HOME/timbryx` or `~/.config/timbryx`. Existing ten-band arrays remain compatible.
 
+### Start with your session
+
+The DEB and RPM install an XDG autostart launcher that starts SoundAven in the system tray at desktop sign-in. For the AppImage and portable Linux archive, first run the application from a permanent location. Use **Settings → General → Start SoundAven when I sign in** to disable or re-enable startup. A second graphical launch reveals the running mixer rather than creating a second audio engine. The last saved session is used. Do not enable the separate headless systemd service at the same time. Windows uses the same background mode and a per-user registry startup entry, with installer registration to be tested before Windows distribution.
+
 ### System tray
 
 With a StatusNotifierItem host such as KDE Plasma, **×** closes the mixer window while the audio engine keeps running. Click the tray icon or choose **Show SoundAven** to reopen it. The menu also enables or disables effects without stopping playback, toggles **Bypass** and offers **Quit** to stop the engine and exit. Restore the physical output before quitting if necessary. Save the session to preserve edits across process restarts.

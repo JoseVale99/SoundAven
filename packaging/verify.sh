@@ -19,5 +19,9 @@ for tree in deb rpm tar squashfs-root; do
     test -r "$tmp/$tree/usr/share/icons/hicolor/scalable/apps/timbryx.svg"
     test -r "$tmp/$tree/usr/share/doc/timbryx/copyright"
 done
+for tree in deb rpm; do
+    desktop-file-validate "$tmp/$tree/etc/xdg/autostart/soundaven.desktop"
+    grep -Fx "Exec=/usr/bin/timbryx --background" "$tmp/$tree/etc/xdg/autostart/soundaven.desktop"
+done
 test -r "$tmp/squashfs-root/usr/share/doc/timbryx/appimage-notices/libfuse-LGPL2.txt"
 echo "Verified identical binaries, metadata and notices in $tmp"

@@ -6,7 +6,7 @@ version=0.1.0
 # Keep the older development naming available while preparing a release candidate.
 case "${SOUNDAVEN_PACKAGE_CHANNEL:-dev8}" in
     dev8) release=0.dev8; deb_version="$version~dev8"; deb_filename_version="$deb_version"; suffix=dev8; product=timbryx ;;
-    rc1) release=0.rc1; deb_version="$version~rc1"; deb_filename_version="$version-rc1"; suffix=rc1; product=soundaven ;;
+    rc1|rc2) suffix="$SOUNDAVEN_PACKAGE_CHANNEL"; release="0.$suffix"; deb_version="$version~$suffix"; deb_filename_version="$version-$suffix"; product=soundaven ;;
     *) echo "Unsupported package channel" >&2; exit 2 ;;
 esac
 out=$PWD/target/dist
@@ -58,8 +58,10 @@ SoundAven desktop equalizer (Linux pre-release build).
 %install
 mkdir -p %{buildroot}
 cp -a "$root/usr" %{buildroot}/
+install -Dm644 "$PWD/packaging/soundaven-autostart.desktop" %{buildroot}/etc/xdg/autostart/soundaven.desktop
 %files
 /usr/bin/timbryx
+/etc/xdg/autostart/soundaven.desktop
 /usr/share/applications/timbryx.desktop
 /usr/share/icons/hicolor/scalable/apps/timbryx.svg
 /usr/share/metainfo/io.timbryx.Timbryx.metainfo.xml
@@ -69,6 +71,7 @@ SPEC
 rpmbuild --define "_tmppath $work" --define "_topdir $work/rpm" -bb "$work/timbryx.spec"
 cp "$work"/rpm/RPMS/x86_64/*.rpm "$out/$product-$version-$release.x86_64.rpm"
 cp -a "$root" "$work/deb"
+install -Dm644 packaging/soundaven-autostart.desktop "$work/deb/etc/xdg/autostart/soundaven.desktop"
 mkdir "$work/deb/DEBIAN"
 cat > "$work/deb/DEBIAN/control" <<CONTROL
 Package: timbryx

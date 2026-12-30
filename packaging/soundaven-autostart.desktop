@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SoundAven
+Comment=Start SoundAven in the system tray
+Comment[es]=Iniciar SoundAven en la bandeja del sistema
+Exec=/usr/bin/timbryx --background
+TryExec=/usr/bin/timbryx
+Terminal=false
+StartupNotify=false

@@ -7,6 +7,7 @@ test_one() (
     trap 'docker rm -f "$id" >/dev/null' EXIT
     docker cp target/dist "$id:/packages"
     docker cp packaging/smoke-linux.sh "$id:/smoke.sh"
+    docker cp packaging/tray-test.py "$id:/tray-test.py"
     docker exec "$id" bash -ec '
         cd /packages
         sha256sum -c SHA256SUMS
@@ -14,18 +15,21 @@ test_one() (
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
             apt-get install -y --no-install-recommends ./*.deb
-            apt-get install -y --no-install-recommends dbus x11-utils xvfb fonts-dejavu-core pipewire-pulse pulseaudio-utils
+            apt-get install -y --no-install-recommends dbus x11-utils xvfb fonts-dejavu-core pipewire-pulse pulseaudio-utils python3-dbus python3-gi libglib2.0-bin
         else
             dnf install -y ./*.rpm
-            dnf install -y dbus-daemon xwininfo xorg-x11-server-Xvfb tar gzip pipewire-pulseaudio pulseaudio-utils
+            dnf install -y dbus-daemon xwininfo xorg-x11-server-Xvfb tar gzip pipewire-pulseaudio pulseaudio-utils python3-dbus python3-gobject glib2
         fi
-        timeout 45 dbus-run-session -- bash /smoke.sh
+        test -f /etc/xdg/autostart/soundaven.desktop
+        grep -Fx "Exec=/usr/bin/timbryx --background" /etc/xdg/autostart/soundaven.desktop
+        timeout 70 dbus-run-session -- bash /smoke.sh
         if command -v apt-get; then
             apt-get purge -y timbryx
         else
             dnf remove -y timbryx
         fi
         test ! -e /usr/bin/timbryx
+        test ! -e /etc/xdg/autostart/soundaven.desktop
         test ! -e /usr/lib/systemd/user/timbryx.service
         test ! -e /usr/share/applications/timbryx.desktop
         echo "Uninstall OK"

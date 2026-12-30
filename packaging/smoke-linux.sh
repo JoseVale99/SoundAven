@@ -13,6 +13,7 @@ export DISPLAY=:98
 mkdir -p /run/systemd/{seats,sessions,users,machines}
 XDG_RUNTIME_DIR=$(mktemp -d)
 export XDG_RUNTIME_DIR
+export XDG_CONFIG_HOME="$XDG_RUNTIME_DIR/config" XDG_CACHE_HOME="$XDG_RUNTIME_DIR/cache"
 # Keep AppImage extraction private to this run, including when testing as root.
 export TMPDIR="$XDG_RUNTIME_DIR"
 trap 'kill $(jobs -p) 2>/dev/null || true' EXIT
@@ -75,13 +76,45 @@ pactl unload-module "$phones"
 check_audio measurement
 kill "$engine"
 wait "$engine" || test $? -eq 143
-timbryx &
-gui=$!
+# Test the installed login launcher and reversible per-user startup preference.
+timbryx --register-autostart
+grep -Fx 'Hidden=false' "$XDG_CONFIG_HOME/autostart/soundaven.desktop"
+timbryx --unregister-autostart
+grep -Fx 'Hidden=true' "$XDG_CONFIG_HOME/autostart/soundaven.desktop"
+timbryx --register-autostart
+python3 /tray-test.py "$XDG_RUNTIME_DIR/tray-name" >tray.log 2>&1 &
+watcher=$!
 for attempt in {1..25}; do
-    kill -0 "$gui"
-    xwininfo -root -tree >windows
-    if grep -F '"SoundAven"' windows; then echo 'PASS'; exit 0; fi
+    kill -0 "$watcher"
+    if gdbus call --session --dest org.kde.StatusNotifierWatcher --object-path /StatusNotifierWatcher --method org.freedesktop.DBus.Properties.Get org.kde.StatusNotifierWatcher IsStatusNotifierHostRegistered >/dev/null 2>&1; then break; fi
     sleep .2
 done
-cat windows
+# The first login process has no mixer window, but it has a tray host and an audio sink.
+timbryx --background >background.log 2>&1 &
+gui=$!
+for attempt in {1..50}; do
+    kill -0 "$gui"
+    if test -s "$XDG_RUNTIME_DIR/tray-name" && pactl list short sinks | grep -wq timbryx; then break; fi
+    sleep .2
+done
+test -s "$XDG_RUNTIME_DIR/tray-name"
+test "$(pactl list short sinks | grep -wc timbryx)" -eq 1
+sleep 1
+if xwininfo -root -tree | grep -F '"SoundAven"'; then echo "Background unexpectedly opened a window"; exit 1; fi
+timeout 5 timbryx --background
+test "$(pactl list short sinks | grep -wc timbryx)" -eq 1
+check_audio measurement
+# A manual launcher reveals the primary rather than creating another engine.
+timeout 5 timbryx
+for attempt in {1..35}; do
+    kill -0 "$gui"
+    xwininfo -root -tree >windows
+    if grep -F '"SoundAven"' windows; then
+        test "$(pactl list short sinks | grep -wc timbryx)" -eq 1
+        echo 'PASS: login tray, audio, duplicate prevention, manual reveal'
+        exit 0
+    fi
+    sleep .2
+done
+cat windows background.log tray.log
 exit 1

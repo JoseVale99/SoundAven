@@ -38,3 +38,7 @@ package on Windows 11 using ordinary security settings. Do not alter microphone,
 Secure Boot, test signing, driver-signature checks or certificate stores.
 
 Windows 10 support is not promised (the underlying driver targets Windows 11).
+
+## Session startup
+
+The application supports `--background` (tray-only when the notification area is available), `--register-autostart` and `--unregister-autostart`. The future installer must call the former only from the actual installed binary in the interactive user context on initial installation, honor the user's choice, and unregister on uninstall. The General settings toggle manages the same HKCU Run entry. No administrator rights, system-wide startup task, or driver changes are needed. The code is checked by Windows CI, but a real login and installer test remain required.

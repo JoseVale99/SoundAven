@@ -199,6 +199,26 @@ fn general<'a>(app: &'a App, d: &'a Look) -> Element<'a, Msg> {
             .width(Fill)
             .padding(14)
             .style(container::rounded_box),
+            container(
+                column![
+                    text(t("Startup", "Inicio con el sistema")).size(16),
+                    checkbox(app.autostart_enabled)
+                        .label(t(
+                            "Start SoundAven when I sign in",
+                            "Iniciar SoundAven al iniciar sesión"
+                        ))
+                        .on_toggle(Msg::Autostart),
+                    text(t(
+                        "Start quietly in the system tray using the saved profile.",
+                        "Inicia en la bandeja del sistema con el perfil guardado."
+                    ))
+                    .size(12)
+                ]
+                .spacing(10)
+            )
+            .width(Fill)
+            .padding(14)
+            .style(container::rounded_box),
             (!app.status.is_empty()).then(|| text(&app.status).size(13))
         ]
         .spacing(16)
