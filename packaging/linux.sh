@@ -3,11 +3,16 @@
 set -euo pipefail
 test "$(uname -m)" = x86_64
 version=0.1.0
-release=0.dev8
+# Keep the older development naming available while preparing a release candidate.
+case "${SOUNDAVEN_PACKAGE_CHANNEL:-dev8}" in
+    dev8) release=0.dev8; deb_version="$version~dev8"; suffix=dev8; product=timbryx ;;
+    rc1) release=0.rc1; deb_version="$version~rc1"; suffix=rc1; product=soundaven ;;
+    *) echo "Unsupported package channel" >&2; exit 2 ;;
+esac
 out=$PWD/target/dist
 work=$(mktemp -d "$PWD/target/package.XXXXXX")
 root=$work/tree
-name=timbryx-$version-dev8-x86_64
+name=$product-$version-$suffix-x86_64
 mkdir -p "$out"
 bin=target/release/timbryx
 test -x "$bin"
@@ -44,11 +49,12 @@ Name: timbryx
 Version: $version
 Release: $release
 Summary: Stereo equalizer for PipeWire
+URL: https://soundaven.dev.ar/
 License: MIT
 Recommends: pipewire-pulseaudio
 Requires: pulseaudio-utils, pipewire-utils, wireplumber, libxkbcommon, fontconfig, libwayland-client, libX11, libxcb, libxkbcommon-x11, libXcursor, libXi, libXrandr
 %description
-Local development build of the SoundAven desktop equalizer.
+SoundAven desktop equalizer (Linux pre-release build).
 %install
 mkdir -p %{buildroot}
 cp -a "$root/usr" %{buildroot}/
@@ -61,26 +67,28 @@ cp -a "$root/usr" %{buildroot}/
 /usr/lib/systemd/user/timbryx.service
 SPEC
 rpmbuild --define "_tmppath $work" --define "_topdir $work/rpm" -bb "$work/timbryx.spec"
-cp "$work"/rpm/RPMS/x86_64/*.rpm "$out/"
+cp "$work"/rpm/RPMS/x86_64/*.rpm "$out/$product-$version-$release.x86_64.rpm"
 cp -a "$root" "$work/deb"
 mkdir "$work/deb/DEBIAN"
 cat > "$work/deb/DEBIAN/control" <<CONTROL
 Package: timbryx
-Version: $version~dev8
+Version: $deb_version
 Section: sound
 Priority: optional
 Architecture: amd64
 Maintainer: SoundAven local build <local@localhost.invalid>
+Homepage: https://soundaven.dev.ar/
 Recommends: pipewire-pulse
 Depends: pulseaudio-utils, libc6 (>= $glibc), libgcc-s1, libpipewire-0.3-0 | libpipewire-0.3-0t64, pipewire-bin, wireplumber, libxkbcommon0, libfontconfig1, libwayland-client0, libx11-6, libxcb1, libxkbcommon-x11-0, libxcursor1, libxi6, libxrandr2
 Description: Stereo equalizer for PipeWire
- Local development build with an Iced mixer and optional user service.
+ Linux pre-release build with an Iced mixer and optional user service.
 CONTROL
-dpkg-deb --root-owner-group -Zxz --build "$work/deb" "$out/timbryx_${version}~dev8_amd64.deb"
+dpkg-deb --root-owner-group -Zxz --build "$work/deb" "$out/${product}_${deb_version}_amd64.deb"
 runtime=target/tools/runtime-x86_64
 bash packaging/fetch-runtime.sh
 cp -a "$root" "$work/AppDir"
 app=$work/AppDir
+cp -a packaging/appimage-notices "$app/usr/share/doc/timbryx/"
 cp assets/timbryx.svg packaging/timbryx.desktop "$app/"
 ln -s timbryx.svg "$app/.DirIcon"
 ln -s usr/bin/timbryx "$app/AppRun"
