@@ -39,12 +39,17 @@ function spectrumGradient(index: number) {
 
 // Render the same localized interface at native resolution for the guide,
 // independently from the size of the live illustration on a small screen.
-export function renderGuide(target: HTMLCanvasElement, settings = false) {
+export type GuideRegion = readonly [number, number, number, number];
+// Render vector controls directly at the zoom target's resolution. Never
+// upscale a cropped bitmap from the smaller overview canvas.
+export function renderGuide(target: HTMLCanvasElement, settings = false, region: GuideRegion = [0, 0, 1000, 700]) {
   const previousContext = ctx;
   const previousSpectrum = spectrum;
   try {
     ctx = target.getContext("2d")!;
-    ctx.setTransform(target.width / 1000, 0, 0, target.height / 700, 0, 0);
+    const [x, y, w, h] = region;
+    const sx = target.width / w, sy = target.height / h;
+    ctx.setTransform(sx, 0, 0, sy, -x * sx, -y * sy);
     spectrum = spectrumGradient(current);
     if (settings) drawSettings();
     else drawMixer(lastTime, false);
@@ -189,6 +194,21 @@ function transport(x: number, kind: "prev" | "pause" | "next") {
   ctx.fill();
 }
 
+// Keep the active card in view, even when the preview palette isn't one of
+// the first twelve. Use the same card geometry for drawing and annotation.
+function visibleThemeIndices() {
+  const items = Array.from({length: 12}, (_,i) => i);
+  if (current >= items.length) items[items.length - 1] = current;
+  return items;
+}
+function themeCardPosition(i: number) {
+  return {x: 200 + (i % 3) * 258, y: 168 + Math.floor(i / 3) * 108};
+}
+export function appearanceGuideRegion(): {focus: GuideRegion; crop: GuideRegion} {
+  const {x,y} = themeCardPosition(visibleThemeIndices().indexOf(current));
+  return {focus:[x-2,y-2,252,100],crop:[x-5,y-6,258,108]};
+}
+
 // Share the actual gallery palettes; render only visible cards in the guide.
 function drawSettings() {
   titleBar(true);
@@ -203,12 +223,9 @@ function drawSettings() {
   label(t("Apariencia","Appearance"), 199, 99, 27);
   label(t("Descubre los temas","Discover themes"), 199, 142, 21);
   chip(t("Ver destacados","Show featured"), 818, 125, 147, 31, false, 13);
-  const indices = Array.from({length: 12}, (_,i) => i);
-  if (current >= indices.length) indices[indices.length - 1] = current;
-  indices.forEach((index, i) => {
+  visibleThemeIndices().forEach((index, i) => {
     const palette = palettes[index];
-    const x = 200 + (i % 3) * 258;
-    const y = 168 + Math.floor(i / 3) * 108;
+    const {x,y} = themeCardPosition(i);
     box(x,y,248,96,bg,9,index === current ? accent : mixColors(bg,text,.09));
     box(x+5,y+5,238,64,palette.bg,7);
     label("SoundAven",x+15,y+21,12,palette.text);
