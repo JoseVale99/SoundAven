@@ -2245,22 +2245,26 @@ fn main() -> iced::Result {
             let media = iced::Subscription::batch([
                 media::subscription(),
                 // Iced changes the hovered slider without a pointer release for these inputs.
-                iced::event::listen_with(|event, status, _| {
-                    use iced::Event::{Keyboard, Mouse};
-                    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
-                    (status == iced::event::Status::Captured
-                        && matches!(
-                            event,
-                            Mouse(iced::mouse::Event::WheelScrolled { .. })
-                                | Keyboard(KeyPressed {
-                                    key: Key::Named(Named::ArrowUp | Named::ArrowDown),
-                                    ..
-                                })
-                        ))
-                    .then_some(())
-                })
-                .with(app.media_generation)
-                .map(|(generation, ())| Msg::Seek(generation)),
+                if app.showing_meter() && app.player.is_some() {
+                    iced::event::listen_with(|event, status, _| {
+                        use iced::Event::{Keyboard, Mouse};
+                        use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+                        (status == iced::event::Status::Captured
+                            && matches!(
+                                event,
+                                Mouse(iced::mouse::Event::WheelScrolled { .. })
+                                    | Keyboard(KeyPressed {
+                                        key: Key::Named(Named::ArrowUp | Named::ArrowDown),
+                                        ..
+                                    })
+                            ))
+                        .then_some(())
+                    })
+                    .with(app.media_generation)
+                    .map(|(generation, ())| Msg::Seek(generation))
+                } else {
+                    iced::Subscription::none()
+                },
                 // Audio ticks already refresh the timeline while the engine is running.
                 if app.worker.is_none()
                     && app.showing_meter()
@@ -2286,6 +2290,9 @@ fn main() -> iced::Result {
         })
         .run()
 }
+
+#[cfg(test)]
+mod ui_perf;
 
 #[cfg(test)]
 mod tests {

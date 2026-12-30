@@ -11,6 +11,7 @@ pub struct Curve(pub Settings, pub [f32; crate::spectrum::BANDS]);
 pub struct CurveState {
     drag: Option<(usize, i16)>,
     geometry: canvas::Cache,
+    grid: PlotCache<(usize, iced::theme::Palette)>,
     analyzer: PlotCache<(iced::Color, iced::Color, [u16; crate::spectrum::BANDS])>,
     key: std::cell::Cell<Option<(timbryx_dsp::Gains, iced::theme::Palette)>>,
 }
@@ -186,15 +187,11 @@ impl canvas::Program<Msg> for Curve {
                         .add_stop(1., p.primary.scale_alpha(0.11)),
                 );
             });
-        layers.push(state.geometry.draw(r, b.size(), |f| {
-            let n = self.0.gain.len();
-            let center = top + height / 2.;
-            let point = |i: usize| {
-                Point::new(
-                    left + (i as f32 + 0.5) * width / n as f32,
-                    center - self.0.gain[i] as f32 * height / 24.,
-                )
-            };
+        let n = self.0.gain.len();
+        let center = top + height / 2.;
+        let x_at = |i: usize| left + (i as f32 + 0.5) * width / n as f32;
+        let point = |i: usize| Point::new(x_at(i), center - self.0.gain[i] as f32 * height / 24.);
+        layers.extend(state.grid.draw((n, p), r, b, |f| {
             let line = |a, b| Path::line(a, b);
             for db in [-12., -6., 0., 6., 12.] {
                 let y = center - db * height / 24.;
@@ -219,12 +216,34 @@ impl canvas::Program<Msg> for Curve {
             }
             // Thin guides behind a continuous, gently rounded response line.
             for i in 0..n {
-                let x = point(i).x;
+                let x = x_at(i);
                 f.stroke(
                     &line(Point::new(x, top), Point::new(x, bottom)),
                     Stroke::default().with_color(p.text.scale_alpha(0.06)),
                 );
             }
+            for (i, hz) in self.0.gain.hz().iter().enumerate() {
+                let label = if *hz >= 1000 {
+                    format!("{}k", *hz as f32 / 1000.)
+                } else {
+                    hz.to_string()
+                };
+                // Stagger frequency labels for 31-band view rather than shrinking all text.
+                f.fill_text(canvas::Text {
+                    content: label,
+                    position: Point::new(
+                        x_at(i),
+                        bottom + if n == 31 && i % 2 == 1 { 21. } else { 10. },
+                    ),
+                    color: p.text.scale_alpha(0.75),
+                    size: if n == 31 { 9.into() } else { 11.into() },
+                    align_x: iced::alignment::Horizontal::Center.into(),
+                    align_y: iced::alignment::Vertical::Center,
+                    ..Default::default()
+                });
+            }
+        }));
+        layers.push(state.geometry.draw(r, b.size(), |f| {
             let trace = |path: &mut canvas::path::Builder| {
                 path.move_to(Point::new(left, point(0).y));
                 path.line_to(point(0));
@@ -254,26 +273,8 @@ impl canvas::Program<Msg> for Curve {
             );
             let cell = width / n as f32;
             let radius = (cell * 0.23).clamp(2.5, 4.5);
-            for (i, hz) in self.0.gain.hz().iter().enumerate() {
+            for i in 0..n {
                 let a = point(i);
-                let label = if *hz >= 1000 {
-                    format!("{}k", *hz as f32 / 1000.)
-                } else {
-                    hz.to_string()
-                };
-                // Stagger frequency labels for 31-band view rather than shrinking all text.
-                f.fill_text(canvas::Text {
-                    content: label,
-                    position: Point::new(
-                        a.x,
-                        bottom + if n == 31 && i % 2 == 1 { 21. } else { 10. },
-                    ),
-                    color: p.text.scale_alpha(0.75),
-                    size: if n == 31 { 9.into() } else { 11.into() },
-                    align_x: iced::alignment::Horizontal::Center.into(),
-                    align_y: iced::alignment::Vertical::Center,
-                    ..Default::default()
-                });
                 if n != 31 || self.0.gain[i] != 0 {
                     let y = if a.y - 14. < top {
                         a.y + 14.
@@ -400,9 +401,9 @@ impl canvas::Program<Msg> for Spectrum {
             let amp = self.0[i];
             let next = self.0.get(i + 1).copied().unwrap_or(amp);
             let value = amp + (next - amp) * (k % 4) as f32 / 4.;
-            ((1. + value.max(1e-4).log10() / 4.).clamp(0., 1.) * b.height)
-                .max(2.)
-                .round() as u32
+            (((1. + value.max(1e-4).log10() / 4.).clamp(0., 1.) * b.height).max(2.) / 2.).round()
+                as u32
+                * 2
         });
         let palette = theme.palette();
         let orange = palette.primary == crate::brand::orange()
