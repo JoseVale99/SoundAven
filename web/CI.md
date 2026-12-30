@@ -15,3 +15,7 @@ The existing `soundaven` Pages project uses Direct Upload; keep its domain and D
 5. Run Website manually from `main` or push a web change. The deploy job uses only the built artifact, never the repository root. Check the result in Pages and at https://soundaven.dev.ar/.
 
 Without opt-in, the workflow builds an artifact and does not touch Cloudflare. Pull requests never deploy. The Linux candidate may be served on Pages while the repository is private: the production deploy job downloads only the explicitly named private prerelease assets in `published-linux.json`, verifies their exact sizes and SHA-256 hashes, and publishes those files and the accompanying source archive. Unapproved files and locally built packages are not copied. The final public repository/release remains a separate decision.
+
+## Download metrics
+
+Pages advanced-mode Worker routes only downloads and the aggregate API; it uses the existing production D1 binding `DOWNLOADS_DB` to `soundaven-downloads`. Apply `db/download-counts.sql` once if provisioning another database. Counters store package version, package format and count; no individual visitor identifiers, IPs, cookies or raw request logs are written by the application. GET responses starting a transfer (not HEAD, prefetch, nonzero range resumes, checksum or source archives) increment asynchronously; retries and repeated downloads may count more than once. Counts start when enabled, not retroactively. Database failures do not block static file serving.

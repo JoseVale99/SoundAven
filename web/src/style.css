@@ -968,3 +968,9 @@ main > section[id] {
     transition: none;
   }
 }
+
+/* Public aggregate download counts. Do not change navigation or file actions. */
+.download-total { display: block; margin: 8px auto; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.download-version-count { display: block; margin: 4px 0 12px; color: var(--muted); font-size: 12px; }
+#files a .download-format-count { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+#files a .download-format-count[hidden], .download-total[hidden] { display: none; }
