@@ -41,6 +41,7 @@ mod media;
 mod media_ui;
 mod routing;
 mod service;
+mod settings_ui;
 mod spectrum;
 use iced::{Element, Length::Fill, Theme, widget::*};
 use look::{Look, STYLES, action, soft};
@@ -100,6 +101,7 @@ struct App {
     draft: Option<Look>,
     custom_theme: bool,
     all_themes: bool,
+    settings_section: settings_ui::Section,
     menu_open: bool,
     theme: std::cell::OnceCell<Theme>,
     names: std::cell::OnceCell<Vec<ProfileChoice>>,
@@ -207,9 +209,11 @@ enum Msg {
     Apply,
     Cancel,
     Style(usize),
+    ResetCustom,
     CustomTheme,
     ThemeGallery,
     AllThemes,
+    SettingsSection(settings_ui::Section),
     Color(usize, String),
 }
 // Iced 0.14's software renderer damages centered pick-list text from
@@ -474,6 +478,9 @@ impl App {
                 | Msg::Apply
                 | Msg::Color(..)
                 | Msg::Style(_)
+                | Msg::ResetCustom
+                | Msg::ThemeGallery
+                | Msg::SettingsSection(_)
                 | Msg::CustomTheme
         ) {
             self.theme.take();
@@ -649,19 +656,27 @@ impl App {
             Msg::Open => {
                 self.draft = Some(self.look.clone());
                 self.custom_theme = false;
-                self.all_themes = false;
+                self.all_themes = true;
+                self.settings_section = settings_ui::Section::Themes;
+            }
+            Msg::Cancel if self.custom_theme => {
+                self.draft = Some(self.look.clone());
+                self.custom_theme = false;
             }
             Msg::Cancel => self.draft = None,
             Msg::ThemeGallery => {
-                if self.custom_theme
-                    && let Some(d) = &mut self.draft
-                    && d.theme().is_some()
-                {
-                    d.personal = Some(d.colors.clone());
-                }
+                // Leaving the custom editor discards only its unsaved palette.
+                self.draft = Some(self.look.clone());
                 self.custom_theme = false;
             }
             Msg::AllThemes => self.all_themes = !self.all_themes,
+            Msg::SettingsSection(section) => {
+                if section != self.settings_section && self.draft.is_some() {
+                    self.settings_section = section;
+                    self.draft = Some(self.look.clone());
+                    self.custom_theme = false;
+                }
+            }
             Msg::CustomTheme => {
                 if let Some(d) = &mut self.draft {
                     if let Some(saved) = &d.personal {
@@ -671,25 +686,35 @@ impl App {
                 }
             }
             Msg::Apply => {
-                if let Some(d) = &mut self.draft
+                if self.custom_theme
+                    && let Some(d) = &mut self.draft
                     && d.theme().is_some()
                 {
-                    if self.custom_theme {
-                        d.personal = Some(d.colors.clone());
-                    }
-                    match d.save() {
+                    let mut next = d.clone();
+                    next.personal = Some(next.colors.clone());
+                    match next.save() {
                         Ok(()) => {
-                            self.look = d.clone();
-                            self.draft = None;
-                            self.status.clear()
+                            self.look = next.clone();
+                            self.draft = Some(next);
+                            self.custom_theme = false;
+                            self.status.clear();
                         }
                         Err(e) => self.status = e.to_string(),
                     }
                 }
             }
             Msg::Automatic(on) => {
-                if let Some(d) = &mut self.draft {
-                    d.manual = !on;
+                let mut next = self.look.clone();
+                next.manual = !on;
+                match next.save() {
+                    Ok(()) => {
+                        self.look = next;
+                        if let Some(d) = &mut self.draft {
+                            d.manual = !on;
+                        }
+                        self.status.clear();
+                    }
+                    Err(e) => self.status = e.to_string(),
                 }
             }
             Msg::Language(es) => {
@@ -709,9 +734,30 @@ impl App {
                 }
             }
             Msg::Style(i) => {
-                if let Some(d) = &mut self.draft {
-                    d.colors = STYLES[i].1.map(String::from);
-                    self.custom_theme = false;
+                if self.draft.is_some()
+                    && !self.custom_theme
+                    && let Some((_, colors)) = STYLES.get(i)
+                {
+                    let mut next = self.look.clone();
+                    next.colors = colors.map(String::from);
+                    if next == self.look {
+                        return;
+                    }
+                    match next.save() {
+                        Ok(()) => {
+                            self.look = next.clone();
+                            self.draft = Some(next);
+                            self.status.clear();
+                        }
+                        Err(e) => self.status = e.to_string(),
+                    }
+                }
+            }
+            Msg::ResetCustom => {
+                if self.custom_theme
+                    && let Some(d) = &mut self.draft
+                {
+                    d.colors = STYLES[0].1.map(String::from);
                 }
             }
             Msg::Color(i, v) => {
@@ -769,7 +815,7 @@ impl App {
                     for (v, next) in self.bands.iter_mut().zip(bands) {
                         *v = next.max(
                             *v * if self.levels.signal_seen.is_some() {
-                                0.79
+                                0.75
                             } else {
                                 0.65
                             },
@@ -1572,195 +1618,7 @@ impl App {
             }
         };
         if let Some(d) = &self.draft {
-            let valid = d.theme().is_some();
-            let content: Element<'_, Msg> = if self.custom_theme {
-                let mut fields = Column::new().spacing(14);
-                for (i, label) in [
-                    t("Background", "Fondo"),
-                    t("Text", "Texto"),
-                    t("Accent", "Acento"),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let mut swatches = Row::new().spacing(9);
-                    for index in [0, 11, 24, 25, 26, 27] {
-                        let value = STYLES[index].1[i];
-                        let color = look::hex(value).unwrap();
-                        let selected = d.colors[i].eq_ignore_ascii_case(value);
-                        swatches = swatches.push(
-                            button(Space::new().width(26).height(26))
-                                .padding(3)
-                                .style(move |theme: &Theme, status| button::Style {
-                                    background: Some(color.into()),
-                                    border: iced::Border::default()
-                                        .rounded(18)
-                                        .width(if selected || status == button::Status::Hovered {
-                                            2.
-                                        } else {
-                                            1.
-                                        })
-                                        .color(theme.palette().text.scale_alpha(if selected {
-                                            0.95
-                                        } else {
-                                            0.35
-                                        })),
-                                    ..Default::default()
-                                })
-                                .on_press(Msg::Color(i, value.into())),
-                        );
-                    }
-                    fields = fields.push(
-                        column![
-                            text(label).size(15),
-                            row![
-                                swatches,
-                                Space::new().width(Fill),
-                                text_input("#RRGGBB", &d.colors[i])
-                                    .on_input(move |v| Msg::Color(i, v))
-                                    .padding(8)
-                                    .width(114)
-                            ]
-                            .align_y(Center)
-                            .spacing(12)
-                        ]
-                        .spacing(5),
-                    );
-                }
-                column![
-                    text(t("Make it yours", "Hazlo tuyo")).size(22),
-                    text(t("Choose a color or enter its hex value. Your own palette stays saved when you switch themes.", "Elige un color o escribe su código. Tu paleta se conserva aunque cambies de tema.")).size(14),
-                    theme_preview(&d.colors.each_ref().map(String::as_str)),
-                    container(fields).width(Fill).padding(15).style(container::rounded_box),
-                    text(if valid { t("Live preview", "Vista previa en vivo") } else { t("Check the colors and contrast", "Revisa los colores y el contraste") }).size(13)
-                ].spacing(13).into()
-            } else {
-                let active = STYLES
-                    .iter()
-                    .position(|(_, colors)| d.colors.each_ref().map(String::as_str) == *colors);
-                let mut indices = if self.all_themes {
-                    (0..STYLES.len()).collect::<Vec<_>>()
-                } else {
-                    vec![0, 11, 24, 25, 26, 27]
-                };
-                if let Some(index) = active
-                    && !indices.contains(&index)
-                {
-                    indices[5] = index;
-                }
-                let mut rows = Column::new().spacing(10);
-                for group in indices.chunks(3) {
-                    let mut cards = Row::new().spacing(12);
-                    for &i in group {
-                        let (name, _) = STYLES[i];
-                        let selected = active == Some(i);
-                        let [bg, fg, accent] = look::preset_colors(i);
-                        cards = cards.push(
-                            palette_tile(name, bg, fg, accent, selected).on_press(Msg::Style(i)),
-                        );
-                    }
-                    for _ in group.len()..3 {
-                        cards = cards.push(Space::new().width(Fill));
-                    }
-                    rows = rows.push(cards);
-                }
-                column![
-                    row![
-                        text(t("Discover themes", "Descubre los temas")).size(22),
-                        Space::new().width(Fill),
-                        button(if self.all_themes {
-                            t("Show featured", "Ver destacados")
-                        } else {
-                            t("All themes", "Ver todos los temas")
-                        })
-                        .style(soft)
-                        .padding([7, 12])
-                        .on_press(Msg::AllThemes)
-                    ]
-                    .align_y(Center),
-                    rows,
-                    button(
-                        row![
-                            text("＋").size(22),
-                            column![
-                                text(t("My theme", "Mi tema")).size(16),
-                                text(if d.personal.is_some() {
-                                    t("Open your saved palette", "Abre tu paleta guardada")
-                                } else {
-                                    t("Create a custom palette", "Crea tu propia paleta")
-                                })
-                                .size(12)
-                            ]
-                            .spacing(2),
-                            Space::new().width(Fill),
-                            text("›").size(22)
-                        ]
-                        .align_y(Center)
-                        .spacing(12)
-                    )
-                    .style(soft)
-                    .width(Fill)
-                    .padding([10, 14])
-                    .on_press(Msg::CustomTheme)
-                ]
-                .spacing(12)
-                .into()
-            };
-            let body = scrollable(
-                column![
-                    row![
-                        text(t("Appearance", "Apariencia")).size(28).width(Fill),
-                        pick_list(
-                            ["Español", "English"],
-                            Some(if d.es { "Español" } else { "English" }),
-                            |lang| Msg::Language(lang == "Español")
-                        )
-                        .padding([8, 12])
-                        .width(128)
-                    ]
-                    .align_y(Center),
-                    self.custom_theme.then(|| button(t(
-                        "‹ Back to gallery",
-                        "‹ Volver a los temas"
-                    ))
-                    .style(soft)
-                    .on_press(Msg::ThemeGallery)),
-                    content,
-                    checkbox(!d.manual)
-                        .label(t(
-                            "Connect players automatically",
-                            "Conectar reproductores automáticamente"
-                        ))
-                        .on_toggle(Msg::Automatic),
-                    (!self.status.is_empty()).then(|| text(&self.status))
-                ]
-                .spacing(13)
-                .padding([12, 22]),
-            )
-            .height(Fill);
-            return column![
-                body,
-                rule::horizontal(1),
-                row![
-                    button(t("Reset", "Restablecer"))
-                        .style(soft)
-                        .padding([9, 14])
-                        .on_press(Msg::Style(0)),
-                    Space::new().width(Fill),
-                    button(t("Cancel", "Cancelar"))
-                        .style(soft)
-                        .padding([9, 14])
-                        .on_press(Msg::Cancel),
-                    button(t("Save changes", "Guardar cambios"))
-                        .style(action)
-                        .padding([9, 14])
-                        .on_press_maybe(valid.then_some(Msg::Apply))
-                ]
-                .spacing(9)
-                .padding([10, 22])
-            ]
-            .height(Fill)
-            .into();
+            return settings_ui::view(self, d);
         }
         let s = self.s;
         let compact = self.height > 0. && self.height < 655.;
@@ -2339,9 +2197,9 @@ fn main() -> iced::Result {
             let meter = if app.worker.is_some() {
                 iced::time::every(Duration::from_millis(if app.showing_meter() {
                     if app.levels.signal_seen.is_some() {
-                        33
+                        40
                     } else {
-                        60
+                        80
                     }
                 } else {
                     500
@@ -2428,11 +2286,14 @@ mod tests {
         assert_eq!(rx.take().unwrap().unwrap(), app.bank["Electronic"]);
         app.update(Msg::Open);
         let old = app.theme().palette();
-        app.update(Msg::Style(1));
+        app.update(Msg::CustomTheme);
+        app.update(Msg::Color(2, "#44E0C7".into()));
         assert_ne!(app.theme().palette(), old);
         assert!(!app.showing_meter());
         app.update(Msg::Cancel);
         assert_eq!(app.theme().palette(), old);
+        app.update(Msg::Cancel);
+        assert!(app.showing_meter());
         for n in [31, 15, 10, 15, 31] {
             app.update(Msg::Bands(n));
             assert_eq!(rx.take().unwrap().unwrap().gain.len(), n);
@@ -2444,19 +2305,33 @@ mod tests {
     fn theme_gallery_preserves_custom_palette_without_touching_audio() {
         let mut app = App::default();
         let audio = app.s;
+        let saved = [
+            "#171614".to_string(),
+            "#FAF9F5".to_string(),
+            "#44E0C7".to_string(),
+        ];
+        app.look.personal = Some(saved.clone());
         app.update(Msg::Open);
         app.update(Msg::CustomTheme);
-        app.update(Msg::Color(2, "#44E0C7".into()));
-        let custom = app.draft.as_ref().unwrap().colors.clone();
+        assert_eq!(app.draft.as_ref().unwrap().colors, saved);
+        app.update(Msg::Color(2, "#66AAFF".into()));
+        app.update(Msg::ResetCustom);
+        assert_eq!(
+            app.draft.as_ref().unwrap().colors,
+            STYLES[0].1.map(String::from)
+        );
         app.update(Msg::ThemeGallery);
-        app.update(Msg::Style(4));
-        app.update(Msg::AllThemes);
         assert!(app.all_themes);
+        app.update(Msg::AllThemes);
+        assert!(!app.all_themes);
+        app.update(Msg::AllThemes);
+        app.update(Msg::SettingsSection(settings_ui::Section::General));
+        assert_eq!(app.settings_section, settings_ui::Section::General);
+        app.update(Msg::SettingsSection(settings_ui::Section::Themes));
         app.update(Msg::CustomTheme);
-        assert_eq!(app.draft.as_ref().unwrap().colors, custom);
-        assert_eq!(app.s, audio);
+        assert_eq!(app.draft.as_ref().unwrap().colors, saved);
         app.update(Msg::Cancel);
-        assert!(app.look.personal.is_none());
+        assert_eq!(app.look.personal.as_ref(), Some(&saved));
         assert_eq!(app.s, audio);
     }
     #[test]
@@ -2830,6 +2705,8 @@ mod tests {
         assert!(serde_json::from_str::<timbryx_dsp::Gains>("[1,2]").is_err());
         a.update(Msg::Open);
         a.update(Msg::Style(3));
+        assert_eq!(Look::load().colors, STYLES[3].1.map(String::from));
+        a.update(Msg::CustomTheme);
         a.update(Msg::Color(2, "#66AAFF".into()));
         let original_language = a.look.es;
         a.update(Msg::Language(!original_language));
@@ -2839,14 +2716,22 @@ mod tests {
         assert_eq!(Look::load().colors, a.look.colors);
         a.update(Msg::Automatic(false));
         a.update(Msg::Apply);
-        assert!(a.draft.is_none());
+        assert!(!a.custom_theme);
+        assert_eq!(a.draft.as_ref(), Some(&a.look));
         assert!(a.look.manual);
         let reopened = App::new();
         assert_ne!(reopened.theme().palette().primary, brand::orange());
         assert_eq!(reopened.look, a.look);
-        a.update(Msg::Open);
+        let personal = a.look.personal.clone();
         a.update(Msg::Style(2));
+        assert_eq!(Look::load().colors, STYLES[2].1.map(String::from));
+        assert_eq!(Look::load().personal, personal);
+        a.update(Msg::CustomTheme);
+        a.update(Msg::ResetCustom);
         a.update(Msg::Cancel);
         assert_eq!(Look::load(), a.look);
+        assert_eq!(a.look.personal, personal);
+        a.update(Msg::Cancel);
+        assert!(a.draft.is_none());
     }
 }
