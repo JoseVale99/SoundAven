@@ -39,14 +39,15 @@ function spectrumGradient(index: number) {
 
 // Render the same localized interface at native resolution for the guide,
 // independently from the size of the live illustration on a small screen.
-export function renderGuide(target: HTMLCanvasElement) {
+export function renderGuide(target: HTMLCanvasElement, settings = false) {
   const previousContext = ctx;
   const previousSpectrum = spectrum;
   try {
     ctx = target.getContext("2d")!;
     ctx.setTransform(target.width / 1000, 0, 0, target.height / 700, 0, 0);
     spectrum = spectrumGradient(current);
-    drawMixer(lastTime, false);
+    if (settings) drawSettings();
+    else drawMixer(lastTime, false);
   } finally {
     ctx = previousContext;
     spectrum = previousSpectrum;
@@ -55,6 +56,7 @@ export function renderGuide(target: HTMLCanvasElement) {
 let current = 0;
 let { accent, text, bg } = palettes[0];
 let surface: string, control: string, rail: string, border: string;
+let lastEqTime = -Infinity;
 let lastTime = 0,
   start = 83;
 const playhead = document.querySelector<HTMLInputElement>("#playhead")!;
@@ -135,17 +137,97 @@ const frequencies = [
   "16k",
 ];
 
-export function drawMixer(time: number, live = true) {
+// Same static waveform mark as the native title bar, tinted by its palette.
+function mark(x: number, y: number, size: number, color: string) {
+  const points = [[15,46],[27,46],[37,26],[53,69],[66,36],[72,46],[81,46]];
+  ctx.beginPath();
+  points.forEach(([px,py], i) => {
+    const pos = [x + px * size / 96, y + py * size / 96] as const;
+    if (i === 0) ctx.moveTo(...pos); else ctx.lineTo(...pos);
+  });
+  ctx.strokeStyle = color;
+  ctx.lineWidth = size / 12;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  ctx.stroke();
+}
+function titleBar(settings = false) {
   box(0, 0, 1000, 700, bg, 0);
   label("×     −     □", 25, 32, 17);
   box(116, 20, 1, 24, rail);
+  mark(126, 18, 28, accent);
   label("SoundAven", 165, 32, 19);
   dot(865, 32, 20, accent);
   label("⏻", 865, 32, 23, bg, "center");
-  chip(t("Ajustes", "Settings"), 897, 14, 89);
+  chip(settings ? t("Volver", "Back") : t("Ajustes", "Settings"), 897, 14, 89);
   box(0, 64, 1000, 1, rail);
+}
+function searchIcon(x: number, y: number) {
+  ctx.beginPath();
+  ctx.arc(x, y, 5, 0, Math.PI * 2);
+  ctx.moveTo(x + 4, y + 4);
+  ctx.lineTo(x + 8, y + 8);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+}
+function transport(x: number, kind: "prev" | "pause" | "next") {
+  const active = kind === "pause";
+  box(x, 266, 30, 22, active ? accent : control, 6);
+  ctx.fillStyle = active ? bg : text;
+  if (active) {
+    ctx.fillRect(x + 11, 271, 3, 12); ctx.fillRect(x + 17, 271, 3, 12);
+    return;
+  }
+  const left = kind === "prev";
+  ctx.fillRect(x + (left ? 9 : 20), 272, 2, 10);
+  ctx.beginPath();
+  ctx.moveTo(x + (left ? 20 : 10), 271);
+  ctx.lineTo(x + (left ? 12 : 18), 277);
+  ctx.lineTo(x + (left ? 20 : 10), 283);
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Share the actual gallery palettes; render only visible cards in the guide.
+function drawSettings() {
+  titleBar(true);
+  box(0,65,176,635,mixColors(bg,text,.028),0);
+  box(176,65,1,635,border,0);
+  label(t("Ajustes", "Settings"), 20, 92, 13, mixColors(bg,text,.65));
+  box(12,110,152,42,mixColors(bg,accent,.13),8);
+  label("▦", 27, 131, 17, accent);
+  label(t("Temas","Themes"), 52, 131, 15, accent);
+  label("☷", 27, 181, 17);
+  label("General", 52, 181, 15);
+  label(t("Apariencia","Appearance"), 199, 99, 27);
+  label(t("Descubre los temas","Discover themes"), 199, 142, 21);
+  chip(t("Ver destacados","Show featured"), 818, 125, 147, 31, false, 13);
+  const indices = Array.from({length: 12}, (_,i) => i);
+  if (current >= indices.length) indices[indices.length - 1] = current;
+  indices.forEach((index, i) => {
+    const palette = palettes[index];
+    const x = 200 + (i % 3) * 258;
+    const y = 168 + Math.floor(i / 3) * 108;
+    box(x,y,248,96,bg,9,index === current ? accent : mixColors(bg,text,.09));
+    box(x+5,y+5,238,64,palette.bg,7);
+    label("SoundAven",x+15,y+21,12,palette.text);
+    label("EQ",x+229,y+21,11,palette.accent,"right");
+    [palette.accent,palette.text,mixColors(palette.bg,palette.accent,.45)].forEach((color,j) =>
+      box(x+15+j*75,y+49,69,6,color,3));
+    label(palette.name,x+6,y+82,12,text);
+    if (index === current) label("✓",x+232,y+82,12,accent,"right");
+  });
+  box(984,168,4,168,mixColors(bg,text,.25),2);
+  label(t("Mi tema","My theme"), 207, 630, 15);
+  label(t("Los temas se aplican al instante","Themes apply instantly"), 207, 651, 12, mixColors(bg,text,.75));
+}
+
+export function drawMixer(time: number, live = true) {
+  titleBar();
   box(16, 96, 315, 44, control);
-  label("☆  " + "Natural", 32, 118);
+  searchIcon(35, 117);
+  label("Natural", 54, 118);
   label("▾", 308, 118, 13, accent);
   chip(t("Importar", "Import"), 342, 100, 74);
   chip(t("Exportar", "Export"), 426, 100, 74);
@@ -179,9 +261,9 @@ export function drawMixer(time: number, live = true) {
   }
   label(t("ESPECTRO", "SPECTRUM"), 32, 190, 12);
   // The transport stays fixed below the spectrum as the playhead advances.
-  chip("|◀", 32, 266, 30, 22, false, 12);
-  chip("Ⅱ", 68, 266, 30, 22, true, 12);
-  chip("▶|", 104, 266, 30, 22, false, 12);
+  transport(32,"prev");
+  transport(68,"pause");
+  transport(104,"next");
   label("♫", 142, 277, 16, accent);
   label("Horizonte  ·  SoundAven", 164, 277, 14);
   label("3:45", 968, 277, 12, text, "right");
@@ -208,31 +290,7 @@ export function drawMixer(time: number, live = true) {
   label("Pre  -9 dB", 713, 334, 14);
   slider(790, 334, 104, 0.18);
   chip(t("Reiniciar", "Reset"), 901, 318, 75, 32);
-  box(242, 452, 728, 1, border);
-  const points = gains.map((gain, i) => ({
-    x: 278 + i * 72.8,
-    y: 452 - gain * 5.6,
-  }));
-  points.forEach(({ x }, i) => {
-    box(x, 379, 1, 152, border);
-    label(frequencies[i], x, 532, 12, text, "center");
-  });
-  ctx.beginPath();
-  points.forEach(({ x, y }) => ctx.lineTo(x, y));
-  for (const [width, color] of [
-    [10, accent + "1a"],
-    [2, accent],
-  ] as const) {
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.stroke();
-  }
-  points.forEach(({ x, y }, i) => {
-    dot(x, y, 11, accent + "20");
-    dot(x, y, 6, accent);
-    dot(x, y, 3, bg);
-    label((gains[i] >= 0 ? "+" : "") + gains[i], x, y - 16, 12, text, "center");
-  });
+  chip(t("Espectro","Spectrum"), 433, 320, 82, 28, true, 12);
   label(t("Paramétrico", "Parametric") + "   963 Hz", 26, 592);
   slider(196, 592, 210, 0.08);
   label("Q 2.9", 418, 592);
@@ -260,17 +318,63 @@ export function drawMixer(time: number, live = true) {
     12,
     text + "bf",
   );
-  drawSpectrum(time, live);
+  drawSpectrum(time, live, true);
   if (live) document.dispatchEvent(new Event("soundaven-mixer-drawn"));
 }
 
+// Repaint only the plot area and keep the EQ simulation at the desktop's 25 fps.
+function drawEq(time: number) {
+  const left = 270, right = 968, top = 375, bottom = 523;
+  const width = right - left, height = bottom - top;
+  ctx.fillStyle = surface;
+  ctx.fillRect(241, 356, 735, 195);
+  box(left,top,width,height,mixColors(surface,bg,.45),8);
+  const bars = ctx.createLinearGradient(0,top,0,bottom);
+  bars.addColorStop(0,accent+"54"); bars.addColorStop(1,accent+"1c");
+  ctx.beginPath();
+  for (let i=0;i<24;i++) {
+    const h = Math.max(2,height*(.45 + .23*Math.sin(time*3+i*.67) + .12*Math.cos(i*1.3-time*2))*(1-i/34));
+    const cell = width/24;
+    ctx.roundRect(left+(i+.21)*cell,bottom-h,cell*.58,h,3);
+  }
+  ctx.fillStyle = bars; ctx.fill();
+  for (const db of [-12,-6,0,6,12]) {
+    const y = top + (12-db)/24*height;
+    box(left,y,width,1,mixColors(surface,text,db===0?.28:.08),0);
+    label(db===0?"0":(db>0?"+":"")+db.toString(), left-8,y,10,mixColors(surface,text,.65),"right");
+  }
+  const points = gains.map((gain,i)=>({x:left+(i+.5)*width/gains.length,y:top+(12-gain)/24*height}));
+  points.forEach(({x},i)=>{
+    box(x,top,1,height,mixColors(surface,text,.06),0);
+    label(frequencies[i],x,bottom+12,11,mixColors(surface,text,.75),"center");
+  });
+  const trace=()=>{
+    ctx.moveTo(left,points[0].y);
+    ctx.lineTo(points[0].x,points[0].y);
+    for(let i=1;i<points.length;i++) {
+      const a=points[i-1],b=points[i],mid=(a.x+b.x)/2;
+      ctx.bezierCurveTo(mid,a.y,mid,b.y,b.x,b.y);
+    }
+    ctx.lineTo(right,points[points.length-1].y);
+  };
+  ctx.beginPath(); trace(); ctx.lineTo(right,bottom); ctx.lineTo(left,bottom); ctx.closePath();
+  const fill=ctx.createLinearGradient(0,top,0,bottom);
+  fill.addColorStop(0,accent+"30"); fill.addColorStop(1,accent+"04");
+  ctx.fillStyle=fill;ctx.fill();
+  ctx.beginPath();trace();ctx.strokeStyle=accent;ctx.lineWidth=2.1;ctx.stroke();
+  points.forEach(({x,y},i)=>{
+    dot(x,y,6,bg);dot(x,y,4.5,accent);
+    label((gains[i]>=0?"+":"")+gains[i],x,y-14,11,text,"center");
+  });
+}
+
 // Only repaint the analyzer, timeline and meters while the preview is on screen.
-export function drawSpectrum(time: number, live = true) {
+export function drawSpectrum(time: number, live = true, force = false) {
+  if (force || !live || time < lastEqTime || time - lastEqTime >= .04) {
+    drawEq(time);
+    if (live) lastEqTime = time;
+  }
   const beat = Math.pow((1 + Math.cos(time * 5.2)) / 2, 5);
-  if (live) preview.parentElement!.style.setProperty(
-    "--pulse",
-    String(0.92 + beat * 0.32),
-  );
   ctx.fillStyle = surface;
   ctx.fillRect(30, 202, 940, 60);
   ctx.fillRect(490, 265, 441, 23);

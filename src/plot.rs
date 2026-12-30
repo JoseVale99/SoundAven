@@ -331,7 +331,7 @@ impl<K> Default for PlotCache<K> {
     }
 }
 impl<K: Copy + PartialEq> PlotCache<K> {
-    fn draw(
+    pub(crate) fn draw(
         &self,
         key: K,
         r: &Renderer,

@@ -1,7 +1,7 @@
 use crate::Msg;
 use iced::{
     Point, Rectangle, Renderer, Theme, mouse,
-    widget::canvas::{self, Frame, LineCap, LineJoin, Path, Stroke},
+    widget::canvas::{self, LineCap, LineJoin, Path, Stroke},
 };
 const POINTS: [(f32, f32); 7] = [
     (15., 46.),
@@ -19,40 +19,42 @@ pub fn orange() -> iced::Color {
     iced::Color::from_rgb8(FG[0], FG[1], FG[2])
 }
 
-pub struct Mark;
+/// In-app mark only. Cache per accent and size; the native icon remains fixed.
+pub struct Mark(pub Option<iced::Color>);
 impl canvas::Program<Msg> for Mark {
-    type State = ();
+    type State = crate::plot::PlotCache<iced::Color>;
     fn draw(
         &self,
-        _: &(),
+        state: &Self::State,
         renderer: &Renderer,
-        _: &Theme,
+        theme: &Theme,
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut f = Frame::new(renderer, bounds.size());
-        let scale = bounds.width.min(bounds.height) / 96.;
-        let x = (bounds.width - scale * 96.) / 2.;
-        let y = (bounds.height - scale * 96.) / 2.;
-        let path = Path::new(|b| {
-            for (i, (px, py)) in POINTS.into_iter().enumerate() {
-                let p = Point::new(x + px * scale, y + py * scale);
-                if i == 0 {
-                    b.move_to(p);
-                } else {
-                    b.line_to(p);
+        let color = self.0.unwrap_or_else(|| theme.palette().primary);
+        state.draw(color, renderer, bounds, |f| {
+            let scale = bounds.width.min(bounds.height) / 96.;
+            let x = (bounds.width - scale * 96.) / 2.;
+            let y = (bounds.height - scale * 96.) / 2.;
+            let path = Path::new(|b| {
+                for (i, (px, py)) in POINTS.into_iter().enumerate() {
+                    let p = Point::new(x + px * scale, y + py * scale);
+                    if i == 0 {
+                        b.move_to(p);
+                    } else {
+                        b.line_to(p);
+                    }
                 }
-            }
-        });
-        f.stroke(
-            &path,
-            Stroke::default()
-                .with_width(8. * scale)
-                .with_color(orange())
-                .with_line_cap(LineCap::Round)
-                .with_line_join(LineJoin::Round),
-        );
-        vec![f.into_geometry()]
+            });
+            f.stroke(
+                &path,
+                Stroke::default()
+                    .with_width(8. * scale)
+                    .with_color(color)
+                    .with_line_cap(LineCap::Round)
+                    .with_line_join(LineJoin::Round),
+            );
+        })
     }
 }
 
@@ -102,4 +104,53 @@ fn icon_is_valid_and_contains_brand_colors() {
     assert_eq!(data.len(), 32 * 32 * 4);
     assert!(data.as_chunks::<4>().0.iter().any(|p| p[..3] == FG));
     assert!(data.as_chunks::<4>().0.iter().any(|p| p[3] == 0));
+}
+
+#[test]
+fn in_app_mark_recolors_without_replacing_the_native_icon() {
+    use iced::{Font, Pixels, Size, widget::canvas};
+    use iced_core::renderer::{Headless, Style};
+    use iced_runtime::{UserInterface, user_interface::Cache};
+
+    let mut renderer = Renderer::new(Font::DEFAULT, Pixels(16.));
+    let mut cache = Cache::new();
+    let size = Size::new(96., 96.);
+    let mut last = None;
+    for index in [0, 1, 2, 0] {
+        let look = crate::look::Look {
+            colors: crate::look::STYLES[index].1.map(String::from),
+            ..Default::default()
+        };
+        let theme = look.theme().unwrap();
+        let palette = theme.palette();
+        let expected = palette.primary.into_rgba8();
+        let mut ui = UserInterface::build(
+            canvas(Mark(None)).width(96).height(96),
+            size,
+            cache,
+            &mut renderer,
+        );
+        ui.draw(
+            &mut renderer,
+            &theme,
+            &Style {
+                text_color: palette.text,
+            },
+            mouse::Cursor::Unavailable,
+        );
+        let pixels = Headless::screenshot(&mut renderer, Size::new(96, 96), 1., palette.background);
+        assert!(pixels.as_chunks::<4>().0.contains(&expected));
+        if let Some(previous) = last {
+            assert!(!pixels.as_chunks::<4>().0.contains(&previous));
+        }
+        last = Some(expected);
+        cache = ui.into_cache();
+    }
+    assert!(
+        rgba(32)
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[..3] == FG)
+    );
 }
