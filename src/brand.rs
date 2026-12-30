@@ -1,7 +1,7 @@
 use crate::Msg;
 use iced::{
     Point, Rectangle, Renderer, Theme, mouse,
-    widget::canvas::{self, Frame, LineCap, LineJoin, Path, Stroke},
+    widget::canvas::{self, LineCap, LineJoin, Path, Stroke},
 };
 const POINTS: [(f32, f32); 7] = [
     (15., 46.),
@@ -19,40 +19,42 @@ pub fn orange() -> iced::Color {
     iced::Color::from_rgb8(FG[0], FG[1], FG[2])
 }
 
-pub struct Mark;
+/// In-app mark only. Cache per accent and size; the native icon remains fixed.
+pub struct Mark(pub Option<iced::Color>);
 impl canvas::Program<Msg> for Mark {
-    type State = ();
+    type State = crate::plot::PlotCache<iced::Color>;
     fn draw(
         &self,
-        _: &(),
+        state: &Self::State,
         renderer: &Renderer,
-        _: &Theme,
+        theme: &Theme,
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut f = Frame::new(renderer, bounds.size());
-        let scale = bounds.width.min(bounds.height) / 96.;
-        let x = (bounds.width - scale * 96.) / 2.;
-        let y = (bounds.height - scale * 96.) / 2.;
-        let path = Path::new(|b| {
-            for (i, (px, py)) in POINTS.into_iter().enumerate() {
-                let p = Point::new(x + px * scale, y + py * scale);
-                if i == 0 {
-                    b.move_to(p);
-                } else {
-                    b.line_to(p);
+        let color = self.0.unwrap_or_else(|| theme.palette().primary);
+        state.draw(color, renderer, bounds, |f| {
+            let scale = bounds.width.min(bounds.height) / 96.;
+            let x = (bounds.width - scale * 96.) / 2.;
+            let y = (bounds.height - scale * 96.) / 2.;
+            let path = Path::new(|b| {
+                for (i, (px, py)) in POINTS.into_iter().enumerate() {
+                    let p = Point::new(x + px * scale, y + py * scale);
+                    if i == 0 {
+                        b.move_to(p);
+                    } else {
+                        b.line_to(p);
+                    }
                 }
-            }
-        });
-        f.stroke(
-            &path,
-            Stroke::default()
-                .with_width(8. * scale)
-                .with_color(orange())
-                .with_line_cap(LineCap::Round)
-                .with_line_join(LineJoin::Round),
-        );
-        vec![f.into_geometry()]
+            });
+            f.stroke(
+                &path,
+                Stroke::default()
+                    .with_width(8. * scale)
+                    .with_color(color)
+                    .with_line_cap(LineCap::Round)
+                    .with_line_join(LineJoin::Round),
+            );
+        })
     }
 }
 

@@ -1294,7 +1294,7 @@ impl App {
             mouse_area(
                 container(
                     row![
-                        canvas(brand::Mark).width(28).height(28),
+                        canvas(brand::Mark(None)).width(28).height(28),
                         text("SoundAven").size(19).color(self.palette().text)
                     ]
                     .spacing(10)
@@ -2141,7 +2141,7 @@ fn theme_preview<'a>(colors: &[&str; 3]) -> Element<'a, Msg> {
     container(
         column![
             row![
-                canvas(brand::Mark).width(18).height(18),
+                canvas(brand::Mark(Some(accent))).width(18).height(18),
                 text("SoundAven").color(fg).size(12),
                 Space::new().width(Fill),
                 text("●").color(accent).size(11)
