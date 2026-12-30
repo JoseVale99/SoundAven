@@ -98,37 +98,68 @@ impl Settings {
             && (2..=100).contains(&self.q)
     }
 }
+// Keep sample history independent of changing coefficients. Smooth dB targets
+// during ordinary edits; topology changes retain the existing crossfade.
 #[derive(Default, Copy, Clone)]
 struct Bell {
     c: [f64; 5],
-    z: [[f64; 2]; 2],
+    history: [[f64; 4]; 2],
+    hz: u16,
+    q: f64,
+    db: f64,
+    target: f64,
 }
 impl Bell {
-    fn set(&mut self, hz: u16, q: f64, db: f64) {
+    fn coefficients(hz: u16, q: f64, db: f64) -> [f64; 5] {
         let a = 10f64.powf(db / 40.);
         let (s, c) = (std::f64::consts::TAU * hz as f64 / 48000.).sin_cos();
         let alpha = s / (2. * q);
         let d = 1. + alpha / a;
-        let next = [
+        [
             (1. + alpha * a) / d,
             -2. * c / d,
             (1. - alpha * a) / d,
             -2. * c / d,
             (1. - alpha / a) / d,
-        ];
-        if next != self.c {
-            self.z = [[0.; 2]; 2];
-            self.c = next;
+        ]
+    }
+    fn set(&mut self, hz: u16, q: f64, db: f64) {
+        if self.hz != hz || self.q != q || self.db != db {
+            self.history = [[0.; 4]; 2];
         }
+        self.hz = hz;
+        self.q = q;
+        self.db = db;
+        self.target = db;
+        self.c = Self::coefficients(hz, q, db);
+    }
+    fn retarget(&mut self, db: f64) {
+        self.target = db;
+    }
+    fn slew(&mut self) {
+        let delta = self.target - self.db;
+        if delta == 0. {
+            return;
+        }
+        // Approximately 9 ms time constant at 48 kHz, recalculated every
+        // 32 frames; repeated drag events just replace the target.
+        self.db = if delta.abs() < 0.0005 {
+            self.target
+        } else {
+            self.db + delta * 0.0714
+        };
+        self.c = Self::coefficients(self.hz, self.q, self.db);
     }
     fn run(&mut self, i: usize, x: f64) -> f64 {
-        if self.c[0] == 1. {
-            return x;
-        }
-        let [b, c, d, e, f] = self.c;
-        let z = &mut self.z[i];
-        let y = b * x + z[0];
-        *z = [c * x - e * y + z[1], d * x - f * y];
+        let [x1, x2, y1, y2] = self.history[i];
+        let [b0, b1, b2, a1, a2] = self.c;
+        let y = if self.db == 0. {
+            x
+        } else {
+            b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
+        };
+        let y = if y.abs() < 1e-30 { 0. } else { y };
+        self.history[i] = [x, x1, y, y1];
         y
     }
 }
@@ -221,6 +252,7 @@ pub struct Engine {
     previous_len: usize,
     previous: [Bell; 34],
     remaining: usize,
+    filter_tick: usize,
     pending: Option<Settings>,
     smooth: [f64; 4],
     filters: [Bell; 34],
@@ -240,6 +272,7 @@ impl Default for Engine {
             previous_len: 13,
             previous: [Bell::default(); 34],
             remaining: 0,
+            filter_tick: 0,
             pending: None,
             smooth: [1., 0., 0., 0.],
             filters: [Bell::default(); 34],
@@ -269,6 +302,18 @@ impl Engine {
         if s == self.s {
             return;
         }
+        if s.gain.len() == self.s.gain.len() && s.freq == self.s.freq && s.q == self.s.q {
+            let n = s.gain.len();
+            for (filter, &gain) in self.filters[..n].iter_mut().zip(s.gain.iter()) {
+                filter.retarget(gain as f64);
+            }
+            self.filters[n].retarget(s.peak as f64);
+            self.filters[n + 1].retarget(s.fx[0] as f64 * 0.08);
+            self.filters[n + 2].retarget(s.fx[4] as f64 * 0.09);
+            self.level = 10f64.powf(s.pre as f64 / 20.);
+            self.s = s;
+            return;
+        }
         self.previous_len = self.s.gain.len() + 3;
         self.previous = self.filters;
         self.remaining = FADE;
@@ -294,6 +339,12 @@ impl Engine {
     pub fn process(&mut self, frames: &mut [[f32; 2]]) -> bool {
         let mut limited = false;
         for frame in frames {
+            if self.filter_tick == 0 {
+                for filter in &mut self.filters[..self.s.gain.len() + 3] {
+                    filter.slew();
+                }
+            }
+            self.filter_tick = (self.filter_tick + 1) & 31;
             let dry = frame.map(|x| {
                 if x.is_finite() {
                     x.clamp(-8., 8.) as f64
@@ -621,4 +672,28 @@ fn dynamics_lifts_quiet_passages_more_than_loud_ones_and_width_preserves_mono() 
     e.process(&mut stereo);
     assert!(stereo[4095][0] - stereo[4095][1] > 0.50);
     assert!((stereo[4095][0] + stereo[4095][1] - 0.1).abs() < 1e-5);
+}
+
+#[test]
+fn live_band_edits_retarget_without_resetting_history() {
+    let mut engine = Engine::default();
+    let mut s = Settings::default();
+    for i in 0..64 {
+        s.gain[0] = if i % 2 == 0 { 9 } else { -9 };
+        engine.configure(s);
+        let mut frames = [[0.025, -0.025]; 32];
+        assert!(!engine.process(&mut frames));
+        assert!(frames.iter().flatten().all(|x| x.is_finite()));
+        assert_eq!(engine.remaining, 0);
+    }
+    s.gain[0] = 6;
+    engine.configure(s);
+    let mut samples = vec![[0.; 2]; 9600];
+    for (i, frame) in samples.iter_mut().enumerate() {
+        let x = 0.025 * (std::f32::consts::TAU * 31. * i as f32 / 48000.).sin();
+        *frame = [x, -x];
+    }
+    engine.process(&mut samples);
+    assert!((engine.filters[0].db - 6.).abs() < 0.001);
+    assert!(samples.iter().all(|f| f[0] == -f[1]));
 }

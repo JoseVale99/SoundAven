@@ -24,6 +24,10 @@ tray-icon = { version = "0.28", default-features = false }
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Devices_DeviceAndDriverInstallation"] }
 sys-locale = "0.3"
 
+[dev-dependencies]
+iced_core = "0.14"
+iced_runtime = "0.14"
+
 [build-dependencies]
 cc="1"
 pkg-config="0.3"
@@ -47,4 +51,12 @@ opt-level = 2
 [profile.dev.package.cosmic-text]
 opt-level = 2
 [profile.dev.package.timbryx]
+opt-level = 2
+
+# Scrolling and pointer input run through these hot paths even in dev builds.
+[profile.dev.package.iced_widget]
+opt-level = 2
+[profile.dev.package.iced_core]
+opt-level = 2
+[profile.dev.package.iced_runtime]
 opt-level = 2

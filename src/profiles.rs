@@ -109,15 +109,30 @@ pub fn save(name: &str, s: Settings) -> io::Result<Bank> {
         return Err(io::Error::other("Invalid preset"));
     }
     bank.insert(name.into(), s);
-    let mut custom = bank.clone();
-    for k in factory().keys() {
-        custom.remove(k);
-    }
+    write_bank(&bank)?;
+    Ok(bank)
+}
+fn write_bank(bank: &Bank) -> io::Result<()> {
+    let custom: Bank = bank
+        .iter()
+        .filter(|(name, _)| !is_factory(name))
+        .map(|(n, v)| (n.clone(), *v))
+        .collect();
     let p = file();
     fs::create_dir_all(p.parent().unwrap())?;
     let tmp = p.with_extension("tmp");
     fs::write(&tmp, serde_json::to_vec_pretty(&custom)?)?;
-    fs::rename(tmp, p)?;
+    fs::rename(tmp, p)
+}
+pub fn delete(name: &str) -> io::Result<Bank> {
+    if is_factory(name) {
+        return Err(io::Error::other("Included presets cannot be removed"));
+    }
+    let mut bank = read()?;
+    if bank.remove(name).is_none() {
+        return Err(io::Error::other("Preset not found"));
+    }
+    write_bank(&bank)?;
     Ok(bank)
 }
 

@@ -6,15 +6,60 @@ use iced::{
         canvas::{self, Event, Frame, Path, Stroke},
     },
 };
-pub struct Curve(pub Settings);
+pub struct Curve(pub Settings, pub [f32; crate::spectrum::BANDS]);
 #[derive(Default)]
 pub struct CurveState {
-    drag: Option<usize>,
+    drag: Option<(usize, i16)>,
     geometry: canvas::Cache,
+    grid: PlotCache<(usize, iced::theme::Palette)>,
+    analyzer: PlotCache<(iced::Color, iced::Color, [u16; crate::spectrum::BANDS])>,
     key: std::cell::Cell<Option<(timbryx_dsp::Gains, iced::theme::Palette)>>,
 }
 fn gain(y: f32, h: f32) -> i16 {
-    (((h / 2. - y) * 24. / (h - 60.)).round() as i16).clamp(-12, 12)
+    (((h / 2. - y) * 24. / (h - 60.).max(1.)).round() as i16).clamp(-12, 12)
+}
+fn plot_left(width: f32) -> f32 {
+    34.0_f32.min(width * 0.12)
+}
+fn plot_width(width: f32) -> f32 {
+    (width - plot_left(width) - 8.).max(1.)
+}
+fn analyzer_height(amplitude: f32, height: f32) -> u16 {
+    if !amplitude.is_finite() || amplitude <= 0.0001 {
+        return 0;
+    }
+    let strength = (1. + amplitude.log10() / 4.).clamp(0., 1.);
+    ((strength * height / 2.).round() * 2.) as u16
+}
+#[test]
+fn analyzer_ignores_subpixel_noise_and_invalid_values() {
+    assert_eq!(analyzer_height(f32::NAN, 200.), 0);
+    assert_eq!(analyzer_height(0.00009, 200.), 0);
+    assert_eq!(analyzer_height(0.1, 200.), 150);
+    assert_eq!(analyzer_height(0.1001, 200.), 150);
+}
+fn band_at(x: f32, width: f32, count: usize) -> usize {
+    ((x / width.max(1.) * count as f32) as usize).min(count - 1)
+}
+/// Interpolate missed cells during a quick horizontal stroke. Apply to the
+/// latest settings, never a stale snapshot of all other bands.
+pub fn apply_stroke(values: &mut [i16], from: Option<(usize, i16)>, (end, target): (usize, i16)) {
+    if end >= values.len() {
+        return;
+    }
+    if let Some((start, initial)) = from.filter(|(i, _)| *i < values.len() && *i != end) {
+        for (idx, value) in values
+            .iter_mut()
+            .enumerate()
+            .take(start.max(end) + 1)
+            .skip(start.min(end))
+        {
+            let t = (idx as f32 - start as f32) / (end as f32 - start as f32);
+            *value = (initial as f32 + t * (target - initial) as f32).round() as i16;
+        }
+    } else {
+        values[end] = target;
+    }
 }
 impl canvas::Program<Msg> for Curve {
     type State = CurveState;
@@ -25,38 +70,52 @@ impl canvas::Program<Msg> for Curve {
         b: Rectangle,
         c: mouse::Cursor,
     ) -> Option<Action<Msg>> {
-        let drag = &mut state.drag;
         use mouse::{Button, Event::*};
         let Event::Mouse(e) = event else { return None };
         match e {
             ButtonReleased(Button::Left) => {
-                *drag = None;
-                None
-            }
-            ButtonPressed(Button::Left | Button::Right) | CursorMoved { .. } => {
-                let reset = matches!(e, ButtonPressed(Button::Right));
-                let i = if matches!(e, ButtonPressed(_)) {
-                    let p = c.position_in(b)?;
-                    let i = ((p.x / b.width * self.0.gain.len() as f32) as usize)
-                        .min(self.0.gain.len() - 1);
-                    if !reset {
-                        *drag = Some(i)
-                    }
-                    i
+                if state.drag.take().is_some() {
+                    Some(Action::capture())
                 } else {
-                    (*drag)?
-                };
-                let mut s = self.0;
-                if i >= s.gain.len() {
-                    *drag = None;
+                    None
+                }
+            }
+            ButtonPressed(Button::Left | Button::Right) => {
+                let p = c.position_in(b)?;
+                let index = band_at(
+                    p.x - plot_left(b.width),
+                    plot_width(b.width),
+                    self.0.gain.len(),
+                );
+                let reset = matches!(e, ButtonPressed(Button::Right));
+                let value = if reset { 0 } else { gain(p.y, b.height) };
+                if !reset {
+                    state.drag = Some((index, value));
+                }
+                Some(
+                    Action::publish(Msg::BandStroke(self.0.gain.len(), None, (index, value)))
+                        .and_capture(),
+                )
+            }
+            CursorMoved { .. } => {
+                let previous = state.drag?;
+                let p = c.position()?;
+                let next = (
+                    band_at(
+                        p.x - b.x - plot_left(b.width),
+                        plot_width(b.width),
+                        self.0.gain.len(),
+                    ),
+                    gain(p.y - b.y, b.height),
+                );
+                if previous == next {
                     return None;
                 }
-                s.gain[i] = if reset {
-                    0
-                } else {
-                    gain(c.position()?.y - b.y, b.height)
-                };
-                Some(Action::publish(Msg::Set(s)).and_capture())
+                state.drag = Some(next);
+                Some(
+                    Action::publish(Msg::BandStroke(self.0.gain.len(), Some(previous), next))
+                        .and_capture(),
+                )
             }
             _ => None,
         }
@@ -86,65 +145,170 @@ impl canvas::Program<Msg> for Curve {
         if state.key.replace(key) != key {
             state.geometry.clear();
         }
-        vec![state.geometry.draw(r, b.size(), |f| {
-            let h = b.height;
-            let n = self.0.gain.len();
-            let point = |i: usize| {
-                Point::new(
-                    (i as f32 + 0.5) * b.width / n as f32,
-                    h / 2. - self.0.gain[i] as f32 * (h - 60.) / 24.,
-                )
-            };
-            let line = |a, b| Path::line(a, b);
-            let grid = Stroke::default().with_color(p.text.scale_alpha(0.13));
-            f.stroke(
-                &line(Point::new(0., h / 2.), Point::new(b.width, h / 2.)),
-                grid,
-            );
-            for (i, hz) in self.0.gain.hz().iter().enumerate() {
-                let a = point(i);
-                f.stroke(&line(Point::new(a.x, 25.), Point::new(a.x, h - 26.)), grid);
-                if i > 0 {
-                    for (w, alpha) in [(9., 0.07), (2., 0.92)] {
-                        f.stroke(
-                            &line(point(i - 1), a),
-                            Stroke::default()
-                                .with_width(w)
-                                .with_color(p.primary.scale_alpha(alpha)),
-                        )
+        let left = plot_left(b.width);
+        let width = plot_width(b.width);
+        let top = 30.;
+        let height = (b.height - 60.).max(1.);
+        let bottom = top + height;
+        // Cache the analyzer by its visible pixel heights, just like the
+        // static controls. Batch the rounded bars into a single path/fill.
+        let heights = self.1.map(|amp| analyzer_height(amp, height));
+        let mut layers = state
+            .analyzer
+            .draw((p.background, p.primary, heights), r, b, |f| {
+                f.fill(
+                    &Path::rounded_rectangle(
+                        Point::new(left, top),
+                        iced::Size::new(width, height),
+                        8.0.into(),
+                    ),
+                    p.background.scale_alpha(0.45),
+                );
+                let step = width / heights.len() as f32;
+                let bars = Path::new(|path| {
+                    for (index, h) in heights.into_iter().enumerate() {
+                        let h = (h as f32).min(height);
+                        if h > 1. {
+                            let size = iced::Size::new(step * 0.58, h);
+                            let position =
+                                Point::new(left + (index as f32 + 0.21) * step, bottom - h);
+                            path.rounded_rectangle(
+                                position,
+                                size,
+                                (size.width / 2.).min(3.).min(h / 2.).into(),
+                            );
+                        }
                     }
-                }
+                });
+                f.fill(
+                    &bars,
+                    canvas::gradient::Linear::new(Point::new(left, top), Point::new(left, bottom))
+                        .add_stop(0., p.primary.scale_alpha(0.33))
+                        .add_stop(1., p.primary.scale_alpha(0.11)),
+                );
+            });
+        let n = self.0.gain.len();
+        let center = top + height / 2.;
+        let x_at = |i: usize| left + (i as f32 + 0.5) * width / n as f32;
+        let point = |i: usize| Point::new(x_at(i), center - self.0.gain[i] as f32 * height / 24.);
+        layers.extend(state.grid.draw((n, p), r, b, |f| {
+            let line = |a, b| Path::line(a, b);
+            for db in [-12., -6., 0., 6., 12.] {
+                let y = center - db * height / 24.;
+                let color = p.text.scale_alpha(if db == 0. { 0.28 } else { 0.08 });
+                f.stroke(
+                    &line(Point::new(left, y), Point::new(left + width, y)),
+                    Stroke::default().with_color(color),
+                );
+                f.fill_text(canvas::Text {
+                    content: if db == 0. {
+                        "0".into()
+                    } else {
+                        format!("{db:+.0}")
+                    },
+                    position: Point::new(left - 8., y),
+                    color: p.text.scale_alpha(0.62),
+                    size: 10.into(),
+                    align_x: iced::alignment::Horizontal::Right.into(),
+                    align_y: iced::alignment::Vertical::Center,
+                    ..Default::default()
+                });
+            }
+            // Thin guides behind a continuous, gently rounded response line.
+            for i in 0..n {
+                let x = x_at(i);
+                f.stroke(
+                    &line(Point::new(x, top), Point::new(x, bottom)),
+                    Stroke::default().with_color(p.text.scale_alpha(0.06)),
+                );
+            }
+            for (i, hz) in self.0.gain.hz().iter().enumerate() {
                 let label = if *hz >= 1000 {
                     format!("{}k", *hz as f32 / 1000.)
                 } else {
                     hz.to_string()
                 };
-                for (content, y) in [
-                    (label, h - if n == 31 && i % 2 == 1 { 7. } else { 20. }),
-                    (format!("{:+}", self.0.gain[i]), a.y - 16.),
-                ] {
+                // Stagger frequency labels for 31-band view rather than shrinking all text.
+                f.fill_text(canvas::Text {
+                    content: label,
+                    position: Point::new(
+                        x_at(i),
+                        bottom + if n == 31 && i % 2 == 1 { 21. } else { 10. },
+                    ),
+                    color: p.text.scale_alpha(0.75),
+                    size: if n == 31 { 9.into() } else { 11.into() },
+                    align_x: iced::alignment::Horizontal::Center.into(),
+                    align_y: iced::alignment::Vertical::Center,
+                    ..Default::default()
+                });
+            }
+        }));
+        layers.push(state.geometry.draw(r, b.size(), |f| {
+            let trace = |path: &mut canvas::path::Builder| {
+                path.move_to(Point::new(left, point(0).y));
+                path.line_to(point(0));
+                for i in 1..n {
+                    let a = point(i - 1);
+                    let b = point(i);
+                    let mid = (a.x + b.x) / 2.;
+                    path.bezier_curve_to(Point::new(mid, a.y), Point::new(mid, b.y), b);
+                }
+                path.line_to(Point::new(left + width, point(n - 1).y));
+            };
+            let fill = Path::new(|path| {
+                trace(path);
+                path.line_to(Point::new(left + width, bottom));
+                path.line_to(Point::new(left, bottom));
+                path.close();
+            });
+            f.fill(
+                &fill,
+                canvas::gradient::Linear::new(Point::new(left, top), Point::new(left, bottom))
+                    .add_stop(0., p.primary.scale_alpha(0.19))
+                    .add_stop(1., p.primary.scale_alpha(0.015)),
+            );
+            f.stroke(
+                &Path::new(trace),
+                Stroke::default().with_width(2.1).with_color(p.primary),
+            );
+            let cell = width / n as f32;
+            let radius = (cell * 0.23).clamp(2.5, 4.5);
+            for i in 0..n {
+                let a = point(i);
+                if n != 31 || self.0.gain[i] != 0 {
+                    let y = if a.y - 14. < top {
+                        a.y + 14.
+                    } else {
+                        a.y - 13.
+                    };
                     f.fill_text(canvas::Text {
-                        content,
+                        content: format!("{:+}", self.0.gain[i]),
                         position: Point::new(a.x, y),
                         color: p.text,
-                        size: if n == 31 { 10.into() } else { 12.into() },
+                        size: if n == 31 { 9.into() } else { 11.into() },
                         align_x: iced::alignment::Horizontal::Center.into(),
                         align_y: iced::alignment::Vertical::Center,
                         ..Default::default()
                     });
                 }
+                f.fill(&Path::circle(a, radius + 1.5), p.background);
+                f.fill(&Path::circle(a, radius), p.primary);
             }
-            for i in 0..n {
-                for (rad, color) in [
-                    (11., p.primary.scale_alpha(0.12)),
-                    (6., p.primary),
-                    (3., p.background),
-                ] {
-                    f.fill(&Path::circle(point(i), rad), color)
-                }
-            }
-        })]
+        }));
+        layers
     }
+}
+#[test]
+fn strokes_interpolate_skipped_bands_and_preserve_unedited_cells() {
+    let mut values = [0; 10];
+    values[8] = 4;
+    apply_stroke(&mut values, Some((1, -6)), (4, 6));
+    assert_eq!(&values[..6], &[0, -6, -2, 2, 6, 0]);
+    apply_stroke(&mut values, Some((4, 6)), (2, 0));
+    assert_eq!(&values[2..5], &[0, 3, 6]);
+    assert_eq!(values[8], 4);
+    assert_eq!(band_at(-10., 200., 10), 0);
+    assert_eq!(band_at(210., 200., 10), 9);
 }
 #[test]
 fn endpoints() {
@@ -237,9 +401,9 @@ impl canvas::Program<Msg> for Spectrum {
             let amp = self.0[i];
             let next = self.0.get(i + 1).copied().unwrap_or(amp);
             let value = amp + (next - amp) * (k % 4) as f32 / 4.;
-            ((1. + value.max(1e-4).log10() / 4.).clamp(0., 1.) * b.height)
-                .max(2.)
-                .round() as u32
+            (((1. + value.max(1e-4).log10() / 4.).clamp(0., 1.) * b.height).max(2.) / 2.).round()
+                as u32
+                * 2
         });
         let palette = theme.palette();
         let orange = palette.primary == crate::brand::orange()
@@ -267,5 +431,44 @@ impl canvas::Program<Msg> for Spectrum {
                 frame.fill(&bars, accent);
             }
         })
+    }
+}
+
+// Portable icon drawn from paths, independent of system emoji fonts.
+pub struct TrashIcon;
+impl canvas::Program<Msg> for TrashIcon {
+    type State = ();
+    fn draw(
+        &self,
+        _: &(),
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        _: mouse::Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let mut f = Frame::new(renderer, bounds.size());
+        let path = Path::new(|p| {
+            p.move_to(Point::new(2., 4.));
+            p.line_to(Point::new(15., 4.));
+            p.move_to(Point::new(5., 4.));
+            p.line_to(Point::new(6., 2.));
+            p.line_to(Point::new(11., 2.));
+            p.line_to(Point::new(12., 4.));
+            p.move_to(Point::new(4., 4.));
+            p.line_to(Point::new(5., 15.));
+            p.line_to(Point::new(12., 15.));
+            p.line_to(Point::new(13., 4.));
+            for x in [7., 10.] {
+                p.move_to(Point::new(x, 7.));
+                p.line_to(Point::new(x, 12.));
+            }
+        });
+        f.stroke(
+            &path,
+            Stroke::default()
+                .with_width(1.5)
+                .with_color(theme.palette().text.scale_alpha(0.78)),
+        );
+        vec![f.into_geometry()]
     }
 }

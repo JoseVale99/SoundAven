@@ -2875,6 +2875,8 @@ version = "0.1.0-dev"
 dependencies = [
  "cc",
  "iced",
+ "iced_core",
+ "iced_runtime",
  "ksni",
  "pkg-config",
  "rfd",
