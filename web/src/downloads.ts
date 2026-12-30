@@ -68,6 +68,7 @@ interface Release {
   files: PackageFile[];
   page: string;
   local?: boolean;
+  hosted?: boolean;
 }
 interface Asset {
   name: string;
@@ -115,21 +116,26 @@ async function latest(): Promise<Release> {
 async function development(): Promise<Release> {
   const response = await fetch("./downloads/files.json", { cache: "no-store" });
   if (!response.ok) throw new Error("Missing local manifest");
-  const manifest: { name: string; size: number; path: string }[] =
+  type HostedFile = { name: string; size: number; path: string };
+  const manifest: HostedFile[] | { published: boolean; version: string; prerelease: boolean; files: HostedFile[] } =
     await response.json();
-  const files = manifest.map((f) => ({
+  const hosted = !Array.isArray(manifest) && manifest.published === true;
+  const entries = Array.isArray(manifest) ? manifest : manifest.files;
+  if (!Array.isArray(entries)) throw new Error("Invalid release manifest");
+  const files = entries.map((f) => ({
     ...f,
     url: "./downloads/" + encodeURIComponent(f.path),
   }));
   if (!files.length) throw new Error("No packages");
   return {
     get version() {
-      return t(
-        "Desarrollo local · Sin firmar",
-        "Local development build · Unsigned",
-      );
+      if (hosted && !Array.isArray(manifest)) {
+        return manifest.version + (manifest.prerelease ? t(" · Versión candidata", " · Release candidate") : "");
+      }
+      return t("Desarrollo local · Sin firmar", "Local development build · Unsigned");
     },
-    local: true,
+    local: !hosted,
+    hosted,
     page: releases,
     files: [
       ...files,
@@ -176,6 +182,8 @@ function render(platform: string, release?: Release, warning = "") {
       );
       count++;
     }
+    const sources = release.files.find((f) => /-appimage-runtime-sources\.tar\.xz$/i.test(f.name));
+    if (sources) link(sources.url, t("Fuentes del runtime AppImage", "AppImage runtime source"), sources.name);
     const sums = release.files.find((f) =>
       /^sha256sums?(\.txt)?$/i.test(f.name),
     );
@@ -239,12 +247,13 @@ export function setupDownloads(platform: () => string) {
     if (loading || document.hidden || Date.now() - checked < 60000) return;
     loading = true;
     try {
-      current = await latest();
+      const local = await development().catch(() => undefined);
+      current = local?.hosted ? local : await latest();
       failure = undefined;
     } catch (error) {
       const missing = error instanceof Error && error.message === "404";
       if (!current) current = await development().catch(() => undefined);
-      failure = missing ? "missing" : "network";
+      failure = current?.hosted ? undefined : missing ? "missing" : "network";
     } finally {
       update();
       checked = Date.now();

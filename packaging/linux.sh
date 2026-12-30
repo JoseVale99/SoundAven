@@ -5,8 +5,8 @@ test "$(uname -m)" = x86_64
 version=0.1.0
 # Keep the older development naming available while preparing a release candidate.
 case "${SOUNDAVEN_PACKAGE_CHANNEL:-dev8}" in
-    dev8) release=0.dev8; deb_version="$version~dev8"; suffix=dev8; product=timbryx ;;
-    rc1) release=0.rc1; deb_version="$version~rc1"; suffix=rc1; product=soundaven ;;
+    dev8) release=0.dev8; deb_version="$version~dev8"; deb_filename_version="$deb_version"; suffix=dev8; product=timbryx ;;
+    rc1) release=0.rc1; deb_version="$version~rc1"; deb_filename_version="$version-rc1"; suffix=rc1; product=soundaven ;;
     *) echo "Unsupported package channel" >&2; exit 2 ;;
 esac
 out=$PWD/target/dist
@@ -83,7 +83,7 @@ Depends: pulseaudio-utils, libc6 (>= $glibc), libgcc-s1, libpipewire-0.3-0 | lib
 Description: Stereo equalizer for PipeWire
  Linux pre-release build with an Iced mixer and optional user service.
 CONTROL
-dpkg-deb --root-owner-group -Zxz --build "$work/deb" "$out/${product}_${deb_version}_amd64.deb"
+dpkg-deb --root-owner-group -Zxz --build "$work/deb" "$out/${product}_${deb_filename_version}_amd64.deb"
 runtime=target/tools/runtime-x86_64
 bash packaging/fetch-runtime.sh
 cp -a "$root" "$work/AppDir"

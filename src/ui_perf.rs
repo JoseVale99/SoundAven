@@ -153,3 +153,86 @@ fn full_ui_performance() {
         }
     }
 }
+
+/// Render the actual desktop widgets with synthetic levels and a fictitious
+/// profile. No OS audio, media sessions, preferences, or personal profiles.
+#[test]
+#[ignore = "opt-in documentation screenshot generator"]
+fn render_documentation_previews() {
+    let out = std::path::PathBuf::from(
+        std::env::var_os("SOUNDAVEN_DOC_IMAGES").expect("set output directory"),
+    );
+    std::fs::create_dir_all(&out).unwrap();
+    let mut app = App::default();
+    app.window = Some(window::Id::unique());
+    app.height = 760.;
+    app.look.es = false;
+    app.device = Some("demo-output".into());
+    app.routed = app.device.clone();
+    app.routed_devices
+        .push(audio::OutputDevice::documentation_fixture(
+            "demo-output",
+            "Built-in Audio Analog Stereo",
+        ));
+    app.bank = profiles::factory();
+    let (tx, _rx) = audio::controls(app.s);
+    app.worker = Some((tx, thread::spawn(|| Ok(()))));
+    app.bands = std::array::from_fn(|i| {
+        0.005 + (0.28 + 0.21 * (i as f32 * 0.68).cos()).max(0.) * (1. - i as f32 / 30.)
+    });
+    app.levels.observe(Instant::now(), 0.62, Some(0.18));
+    let mut renderer = iced::Renderer::new(Font::DEFAULT, Pixels(16.));
+    let size = Size::new(1120., 760.);
+    let id = app.window.unwrap();
+    for (name, n) in [
+        ("mode10", 10),
+        ("mode15", 15),
+        ("mixer", 31),
+        ("appearance", 31),
+    ] {
+        app.s.gain = app.s.gain.resized(n);
+        for (i, gain) in app.s.gain.iter_mut().enumerate() {
+            *gain = if i < n / 4 {
+                5 - (i * 3 / n.max(1)) as i16
+            } else {
+                (((i as f32 / n as f32) * 6.0).cos() * 3.).round() as i16 + 1
+            };
+        }
+        app.s.pre = -5;
+        app.s.fx = [18, 20, 28, 30, 25];
+        app.s.freq = 1000;
+        app.name = "Studio demo".into();
+        app.bank.insert(app.name.clone(), app.s);
+        app.selected = Some(app.name.clone());
+        app.saved_s = app.s;
+        app.session_s = app.s;
+        if name == "appearance" {
+            app.update(Msg::Open);
+        }
+        let mut ui = UserInterface::build(app.view(id), size, Cache::new(), &mut renderer);
+        let _ = ui.update(
+            &[iced::Event::Window(window::Event::RedrawRequested(
+                Instant::now(),
+            ))],
+            mouse::Cursor::Unavailable,
+            &mut renderer,
+            &mut clipboard::Null,
+            &mut Vec::new(),
+        );
+        ui.draw(
+            &mut renderer,
+            app.theme(),
+            &renderer::Style {
+                text_color: app.palette().text,
+            },
+            mouse::Cursor::Unavailable,
+        );
+        let bytes = renderer::Headless::screenshot(
+            &mut renderer,
+            Size::new(1120, 760),
+            1.,
+            app.palette().background,
+        );
+        std::fs::write(out.join(format!("{name}.rgba")), bytes).unwrap();
+    }
+}

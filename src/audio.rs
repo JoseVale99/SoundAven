@@ -141,6 +141,16 @@ pub struct OutputDevice {
     label: String,
 }
 
+#[cfg(test)]
+impl OutputDevice {
+    pub(crate) fn documentation_fixture(name: &str, label: &str) -> Self {
+        Self {
+            name: name.into(),
+            label: label.into(),
+        }
+    }
+}
+
 impl std::fmt::Display for OutputDevice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.label)
