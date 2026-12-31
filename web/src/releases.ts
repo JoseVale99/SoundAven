@@ -67,8 +67,11 @@ export function discoverReleases(raw: unknown): { linux?: Release; windows?: Rel
     for (let i=0; i<4; i++) if (a.version[i] !== b.version[i]) return b.version[i]-a.version[i];
     return 0;
   });
+  const linux = candidates.find(({release}) => linuxSuffixes.some(suffix => release.files.some(f => linuxPackage(f.name, suffix))))?.release;
+  // A consolidated release may carry an independently validated Linux build.
+  const build = linux?.files.find(f => linuxPackage(f.name, ".appimage"))?.name.match(/^soundaven[-_](\d+\.\d+\.\d+(?:-rc\d+)?)[-_]/i)?.[1];
   return {
-    linux: candidates.find(({release}) => linuxSuffixes.some(suffix => release.files.some(f => linuxPackage(f.name, suffix))))?.release,
+    linux: linux && build ? { ...linux, version: "v" + build } : linux,
     windows: candidates.find(({release}) => release.files.some(f => windowsInstaller(f.name)))?.release,
   };
 }

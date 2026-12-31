@@ -48,3 +48,11 @@ test("missing or malformed counts remain unavailable, not fabricated", () => {
  assert.equal(discoverReleases([data]).windows?.files[0].downloadCount, undefined);
  assert.throws(() => discoverReleases({}));
 });
+
+test("unified release selects both platforms while retaining actual Linux build version", () => {
+  const data = discoverReleases([release("v0.1.0-rc3", [windows, linux]), release("v0.1.0-rc2", [linux])]);
+  assert.equal(data.windows?.tag, "v0.1.0-rc3");
+  assert.equal(data.linux?.tag, "v0.1.0-rc3");
+  assert.equal(data.linux?.version, "v0.1.0-rc2");
+  assert.equal(data.linux?.files.find(f=>f.name===linux)?.url, releases + "/download/v0.1.0-rc3/" + linux);
+});

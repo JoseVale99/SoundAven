@@ -45,7 +45,7 @@ function platform(windowsAvailable: boolean) {
     : t("Ver descargas", "View downloads");
   return message;
 }
-setupDownloads(platform);
+setupDownloads(platform, windows ? "windows" : compatible ? "linux" : undefined);
 void setupStars();
 
 // Preserve native link behavior for modified clicks and old bookmarks.

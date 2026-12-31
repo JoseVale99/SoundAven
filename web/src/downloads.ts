@@ -86,18 +86,8 @@ async function development(): Promise<Release> {
   };
 }
 
-interface DownloadCounts {
-  total: number;
-  versions: Record<string, Record<string, number>>;
-}
 const numberLabel = (value: number) => value.toLocaleString(document.documentElement.lang);
-function countText(value: number) {
-  return value === 1
-    ? t("1 descarga iniciada", "1 download started")
-    : t(numberLabel(value) + " descargas iniciadas", numberLabel(value) + " downloads started");
-}
-
-function render(platform: string, release?: Release, warning = "", stats?: DownloadCounts) {
+function render(platform: string, release?: Release, warning = "") {
   const container = document.querySelector("#files")!;
   document.querySelector("#platform")!.textContent = [
     platform,
@@ -120,12 +110,6 @@ function render(platform: string, release?: Release, warning = "", stats?: Downl
     const title = document.createElement("h3");
     title.textContent = release.version + (release.prerelease ? t(" · Versión candidata", " · Release candidate") : "");
     container.append(title);
-    if (stats && release.hosted && release.tag) {
-      const summary = document.createElement("small");
-      summary.className = "download-version-count";
-      summary.id = "download-version-count";
-      container.append(summary);
-    }
     let count = 0;
     for (const [suffix, label] of formats()) {
       const file = release.files.find(
@@ -138,13 +122,6 @@ function render(platform: string, release?: Release, warning = "", stats?: Downl
         file.name,
       );
       if (file.downloadCount !== undefined) githubBadge(entry, file);
-      if (release.hosted) {
-        entry.dataset.downloadFormat = suffix.slice(1);
-        const badge = document.createElement("small");
-        badge.className = "download-format-count";
-        badge.hidden = true;
-        entry.append(badge);
-      }
       count++;
     }
     const sources = release.files.find((f) => /-appimage-runtime-sources\.tar\.xz$/i.test(f.name));
@@ -217,64 +194,23 @@ function renderWindows(release?: Release, failed = false, queried = false) {
   content.append(page);
 }
 
-export function setupDownloads(platform: (windowsAvailable: boolean) => string) {
+export function setupDownloads(platform: (windowsAvailable: boolean) => string, preferred?: "windows" | "linux") {
   const dialog = document.querySelector("dialog")!;
+  const windowsSection = document.querySelector<HTMLElement>("#windows-download-section")!;
+  const linuxSection = document.querySelector<HTMLElement>("#linux-download-section")!;
+  if (preferred === "linux") dialog.insertBefore(linuxSection, windowsSection);
+  const recommended = preferred === "windows" ? windowsSection : preferred === "linux" ? linuxSection : undefined;
+  const marker = document.createElement("small");
+  marker.className = "download-recommended";
+  recommended?.prepend(marker);
   let current: Release | undefined;
   let windows: Release | undefined;
-  let stats: DownloadCounts | undefined;
-  let countsLoading = false;
-  let countsChecked = 0;
-  const total = document.createElement("small");
-  total.id = "download-total";
-  total.className = "download-total";
-  total.hidden = true;
-  document.querySelector(".platforms")?.after(total);
-  function reflectCounts() {
-    if (!stats) return;
-    total.hidden = false;
-    total.textContent = t("Paquetes alojados en Cloudflare: ", "Cloudflare-hosted packages: ") + countText(stats.total);
-    if (!current?.hosted || !current.tag) return;
-    const values = stats.versions[current.tag] || {};
-    const versionCount = Object.values(values).reduce((sum, count) => sum + count, 0);
-    let summary = document.querySelector<HTMLElement>("#download-version-count");
-    if (!summary) {
-      summary = document.createElement("small");
-      summary.id = "download-version-count";
-      summary.className = "download-version-count";
-      document.querySelector("#files h3")?.after(summary);
-    }
-    summary.textContent = countText(versionCount) + t(" de esta versión", " for this version");
-    document.querySelectorAll<HTMLElement>("#files a[data-download-format]").forEach(entry => {
-      const badge = entry.querySelector<HTMLElement>(".download-format-count");
-      if (badge) {
-        badge.textContent = countText(values[entry.dataset.downloadFormat!] || 0);
-        badge.hidden = false;
-      }
-    });
-  }
-  async function refreshCounts(force = false) {
-    if (countsLoading || document.hidden || (!force && Date.now()-countsChecked < 30000)) return;
-    countsLoading = true;
-    try {
-      const r = await fetch("./api/download-counts", {signal:AbortSignal.timeout(5000)});
-      if (!r.ok) return;
-      const data: DownloadCounts = await r.json();
-      if (!Number.isSafeInteger(data.total) || data.total < 0
-          || !data.versions || typeof data.versions !== "object") return;
-      stats = data;
-      reflectCounts();
-    } catch {
-      // Never block the download dialog or invent a total.
-    } finally {
-      countsLoading = false;
-      countsChecked = Date.now();
-    }
-  }
   let checked = 0;
   let loading = false;
   let queried = false;
   let failure: "missing" | "network" | undefined;
   function update() {
+    marker.textContent = t("Recomendado para tu sistema", "Recommended for your system");
     const message = platform(Boolean(windows));
     renderWindows(windows, Boolean(failure), queried);
     if (!queried && !current) {
@@ -294,16 +230,10 @@ export function setupDownloads(platform: (windowsAvailable: boolean) => string) 
         : failure
           ? t("No se pudo consultar GitHub.", "Could not reach GitHub.")
           : "";
-    render(
-      message,
-      current,
-      warning,
-      stats,
-    );
-    reflectCounts();
+    render(message, current, warning);
   }
   update();
-  document.addEventListener("soundaven-language", () => { update(); reflectCounts(); });
+  document.addEventListener("soundaven-language", update);
   async function refresh() {
     if (loading || document.hidden || Date.now() - checked < 60000) return;
     loading = true;
@@ -330,19 +260,11 @@ export function setupDownloads(platform: (windowsAvailable: boolean) => string) 
     button.addEventListener("click", () => {
       dialog.showModal();
       refresh();
-      void refreshCounts();
+
     }),
   );
   refresh();
-  void refreshCounts();
-  // Refresh the displayed total after initiating a download. The counter itself
-  // is written only by the server; a browser click is not a write.
-  dialog.addEventListener("click", (event) => {
-    if (event.target instanceof Element && event.target.closest("a[data-download-format]")) {
-      window.setTimeout(() => void refreshCounts(true), 1800);
-    }
-  });
-  document.addEventListener("visibilitychange", () => { refresh(); void refreshCounts(); });
+
+  document.addEventListener("visibilitychange", refresh);
   window.setInterval(refresh, 5 * 60000);
-  window.setInterval(() => { if (dialog.open) void refreshCounts(); }, 30000);
 }

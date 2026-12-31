@@ -978,3 +978,6 @@ main > section[id] {
 #windows-files a .download-format-count { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; font-variant-numeric: tabular-nums; }
 #windows-files { display: grid; gap: 8px; }
 #windows-files a { display: block; border-top: 1px solid var(--line); padding: 8px 0; font-weight: 600; }
+
+.download-recommended { display: block; color: var(--accent); font-size: 12px; font-weight: 700; margin: 6px 0 8px; }
+.all-releases { display: block; margin: 18px 0 0; color: var(--accent); font-size: 13px; text-align: center; }

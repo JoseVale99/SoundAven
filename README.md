@@ -36,7 +36,7 @@ Adjust the sound of your Linux or Windows desktop, save a profile for each outpu
 
 ### Download for Linux
 
-Download the Linux x86-64 release candidate from the [SoundAven website](https://soundaven.dev.ar/). It is a pre-release validated on Fedora 43, Ubuntu 22.04 and Debian 12. Windows has a separate x64 release candidate using the original signed VB-CABLE driver.
+Download the Linux x86-64 release candidate from the [SoundAven website](https://soundaven.dev.ar/). It is a pre-release validated on Fedora 43, Ubuntu 22.04 and Debian 12. The [cross-platform release](https://github.com/JoseVale99/SoundAven/releases/tag/v0.1.0-rc3) also provides the Windows x64 installer with the original signed VB-CABLE driver. Linux packages retain their validated rc2 build identifiers.
 
 | Linux x86-64 | Package |
 | --- | --- |
@@ -136,7 +136,7 @@ npm run dev
 
 Run `npm run build` to type-check the site and generate `web/dist`. Run `npm run preview` to inspect the build locally.
 
-The website serves explicitly approved Linux candidate packages with SHA-256 checksums and an AppImage runtime source companion. The deployment workflow validates each artifact against `web/published-linux.json`. GitHub release fallback remains available for future public stable releases.
+The website detects the visitor's desktop platform, links to public GitHub release assets and displays GitHub download counts. Artifact SHA-256 checksums and the AppImage runtime source companion are available in the release. Legacy Linux download URLs redirect to the same verified packages.
 
 Local development previews may include verified local packages; production builds do not publish arbitrary local files. The deploy job only stages the explicitly approved manifest assets.
 
@@ -163,7 +163,7 @@ Run `timeout 55 bash docs/hotplug-test.sh` to test virtual headphone changes and
 
 ### Linux packaging
 
-The [packaging guide](packaging/README.md) covers compatibility builds targeting glibc 2.35 or later. Windows support, hardware qualification and sustained latency measurements are still pending.
+The [packaging guide](packaging/README.md) covers compatibility builds targeting glibc 2.35 or later. Windows 11 x64 has been validated; broader hardware qualification and sustained latency measurements remain pending.
 
 ## License and third-party notices
 

@@ -16,7 +16,7 @@ Ecualizador estéreo para Linux y Windows, con PipeWire y WASAPI, motor Rust e i
 
 ## Descargas para Linux
 
-La [web de SoundAven](https://soundaven.dev.ar/) ofrece la versión candidata para Linux x86-64 en AppImage, DEB, RPM y TAR.GZ, con sumas SHA-256. Probada en Ubuntu 22.04, Debian 12 y Fedora 43. Windows dispone de una versión candidata x64 independiente.
+La [web de SoundAven](https://soundaven.dev.ar/) ofrece la versión candidata para Linux x86-64 en AppImage, DEB, RPM y TAR.GZ, con sumas SHA-256. Probada en Ubuntu 22.04, Debian 12 y Fedora 43. La [release multiplataforma](https://github.com/JoseVale99/SoundAven/releases/tag/v0.1.0-rc3) incluye el instalador Windows y los paquetes Linux con sus identificadores rc2 originales.
 
 ## Descargas para Windows
 
