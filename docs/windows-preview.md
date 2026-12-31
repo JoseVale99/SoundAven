@@ -1,8 +1,17 @@
-# Windows development preview
+# Windows x64 release candidate
 
-Status: experimental; **not an independent Windows installer**. Linux continues to use the native PipeWire backend and has no new Windows dependency at runtime.
+Status: release candidate tested on Windows 11 x64 in a normal-security VM and a physical PC. Linux continues to use PipeWire and has no Windows driver dependency.
 
-The Windows WASAPI backend uses a dedicated, already-installed virtual **render** endpoint as input, with a distinct physical render endpoint as output. SoundAven's existing Rust DSP receives stereo 48 kHz samples; WASAPI converts the shared-mode formats where supported. It never captures a microphone or the selected physical output and it does not change the Windows default device. The queue is bounded. Windows system-wide automatic routing and an independently distributable signed virtual endpoint or APO remain release blockers. Do not bundle another application's driver as if it were SoundAven's.
+The Windows WASAPI backend uses a dedicated, already-installed virtual **render** endpoint as input, with a distinct physical render endpoint as output. SoundAven's existing Rust DSP receives stereo 48 kHz samples; WASAPI converts the shared-mode formats where supported. It never captures a microphone or the selected physical output and it does not change the Windows default device. The queue is bounded. The optional installer bundles the original signed VB-CABLE package with permission from VB-Audio, preserving its identity and license. It does not bundle the experimental SoundAven laboratory driver or FxSound.
+
+## Installation and routing
+
+1. Download the Windows x64 release candidate from GitHub Releases and verify SHA-256. The original VB-CABLE driver is Microsoft-signed; the SoundAven installer itself is not code-signed.
+2. Run the installer and review the VB-Audio notices, optional driver, desktop shortcut and sign-in startup options. Restart if VB-CABLE is newly installed.
+3. Choose **CABLE Input (VB-Audio Virtual Cable)** in Windows Sound or your player's output settings. Do not use CABLE In 16ch. Choose your physical speakers or headphones in SoundAven. SoundAven retries initial connection while the driver loads but does not change Windows system defaults.
+4. Confirm the spectrum moves and Bypass or a band changes the audio. Before quitting, restore the physical device as Windows output. If Windows remembers a different default after restarting, select the standard CABLE Input again.
+
+The installer includes MIT, third-party runtime notices, and the separate VB-Audio donationware license. Users can support VB-Audio at https://www.vb-cable.com/. See [packaging details](../packaging/windows/README.md).
 
 ## Local diagnostics
 
@@ -13,7 +22,7 @@ cargo build --release --locked
 .\target\release\timbryx.exe --windows-endpoints
 ```
 
-- For the preview, set SOUNDAVEN_WINDOWS_SOURCE to the exact ID of a dedicated virtual render endpoint listed by the diagnostic, and choose a separate physical output in SoundAven. Select the virtual endpoint in the player or Windows per-app volume mixer. Do not use an endpoint occupied by another equalizer or a call.
+- For development diagnostics only, SOUNDAVEN_WINDOWS_SOURCE may override the automatic signed VB-CABLE detection with the exact ID of an isolated virtual endpoint; and choose a separate physical output in SoundAven. Select the virtual endpoint in the player or Windows per-app volume mixer. Do not use an endpoint occupied by another equalizer or a call.
 - Power off deactivates effects, not playback. The DSP transitions smoothly to dry audio while the connection stays alive. Power on restores the selected parameters. This temporary state is independent of the saved preset. **Quit** stops the backend; return the player to its physical output before quitting the Windows preview.
 - Windows profiles use LOCALAPPDATA/timbryx (XDG_CONFIG_HOME may override this for isolated tests). Windows uses a native tray and the system locale for the initial language.
 - The optional hardware test requires SOUNDAVEN_WINDOWS_SOURCE and SOUNDAVEN_WINDOWS_TEST_OUTPUT. It refuses to use a default-role or active virtual endpoint and plays a quiet synthetic tone; it does not change default audio routing. Run cargo test --locked --bin timbryx windows_hardware_preview -- --ignored --nocapture. It validates capture, render success, live gain changes and dry/wet transitions. It cannot establish acoustic continuity across all hardware.

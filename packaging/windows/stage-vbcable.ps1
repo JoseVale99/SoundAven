@@ -20,4 +20,5 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\assets\soundaven.ico') -D
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\LICENSE') -Destination (Join-Path $target 'LICENSE-APP.txt')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'VB-CABLE-NOTICE.txt') -Destination (Join-Path $target 'VB-CABLE-NOTICE.txt')
 Get-Content -LiteralPath (Join-Path $target 'LICENSE-APP.txt'),(Join-Path $target 'VB-CABLE-NOTICE.txt'),(Join-Path $driver 'readme.txt') | Set-Content -LiteralPath (Join-Path $target 'INSTALL-LICENSES.txt') -Encoding UTF8
+& (Join-Path $PSScriptRoot 'collect-notices.ps1') -Destination $target
 Write-Output "Prepared verified staging folder: $target; not a public release."

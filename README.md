@@ -5,7 +5,7 @@
 <h1 align="center">SoundAven</h1>
 
 <p align="center">
-  A stereo equalizer for Linux built with Rust, PipeWire and Iced.
+  A native stereo equalizer for Linux and Windows built with Rust and Iced.
 </p>
 
 <p align="center">
@@ -20,7 +20,7 @@
 
 *Desktop interface rendered with a synthetic test signal.*
 
-Adjust the sound of your Linux desktop, save a profile for each output and switch between headphones and speakers without rebuilding your settings. SoundAven processes stereo audio at 48 kHz and can keep playing from the system tray.
+Adjust the sound of your Linux or Windows desktop, save a profile for each output and switch between headphones and speakers without rebuilding your settings. SoundAven processes stereo audio at 48 kHz and can keep playing from the system tray.
 
 | Feature | What you can do |
 | --- | --- |
@@ -32,11 +32,11 @@ Adjust the sound of your Linux desktop, save a profile for each output and switc
 
 ## Quick start
 
-[Windows development preview (experimental)](docs/windows-preview.md).
+[Windows x64 release candidate and setup guide](docs/windows-preview.md).
 
 ### Download for Linux
 
-Download the Linux x86-64 release candidate from the [SoundAven website](https://soundaven.dev.ar/). It is a pre-release validated on Fedora 43, Ubuntu 22.04 and Debian 12. The Windows installer is still in preparation.
+Download the Linux x86-64 release candidate from the [SoundAven website](https://soundaven.dev.ar/). It is a pre-release validated on Fedora 43, Ubuntu 22.04 and Debian 12. Windows has a separate x64 release candidate using the original signed VB-CABLE driver.
 
 | Linux x86-64 | Package |
 | --- | --- |
@@ -47,6 +47,12 @@ Download the Linux x86-64 release candidate from the [SoundAven website](https:/
 The desktop session needs PipeWire, WirePlumber and `pw-dump`. Automatic player routing also uses `pipewire-pulse` and `pactl`. See the [packaging guide](packaging/README.md) for requirements and verification steps.
 
 > SoundAven was formerly called Timbryx. The executable, service and audio node still use `timbryx` to preserve existing profiles and routes.
+
+### Download for Windows
+
+Download the Windows x64 release candidate from [GitHub Releases](https://github.com/JoseVale99/SoundAven/releases). The installer optionally installs VB-CABLE, provided by VB-Audio under its own donationware license, and offers an optional desktop shortcut and sign-in startup. The driver is Microsoft-signed; the application installer does not have its own code-signing certificate yet. Windows 11 x64 was tested. Restart Windows if the driver is installed, choose **CABLE Input** (not CABLE In 16ch) as the Windows or player's output, then select your physical headphones or speakers in SoundAven. Restore your physical Windows output when closing SoundAven. See the [Windows guide](docs/windows-preview.md).
+
+SoundAven's own source is MIT-licensed; VB-CABLE and third-party dependencies retain their respective licenses and notices. Support VB-Audio at [vb-cable.com](https://www.vb-cable.com/).
 
 ### Build from source
 
@@ -96,7 +102,7 @@ Profiles, session and appearance live in presets-v1.json, profile-v1.json and ap
 
 ### Start with your session
 
-The DEB and RPM install an XDG autostart launcher that starts SoundAven in the system tray at desktop sign-in. For the AppImage and portable Linux archive, first run the application from a permanent location. Use **Settings → General → Start SoundAven when I sign in** to disable or re-enable startup. A second graphical launch reveals the running mixer rather than creating a second audio engine. The last saved session is used. Do not enable the separate headless systemd service at the same time. Windows uses the same background mode and a per-user registry startup entry, with installer registration to be tested before Windows distribution.
+The DEB and RPM install an XDG autostart launcher that starts SoundAven in the system tray at desktop sign-in. For the AppImage and portable Linux archive, first run the application from a permanent location. Use **Settings → General → Start SoundAven when I sign in** to disable or re-enable startup. A second graphical launch reveals the running mixer rather than creating a second audio engine. The last saved session is used. Do not enable the separate headless systemd service at the same time. Windows uses the same background mode and a per-user registry startup entry, registered by the installer and verified on Windows 11.
 
 ### System tray
 

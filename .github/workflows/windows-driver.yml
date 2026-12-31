@@ -10,6 +10,8 @@ permissions:
   contents: read
 jobs:
   build:
+    # Lab driver artifacts must never be built or uploaded in the public distribution repository.
+    if: github.event.repository.private == true
     runs-on: windows-2025-vs2026
     timeout-minutes: 25
     steps:

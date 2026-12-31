@@ -45,6 +45,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#StageDir}\SoundAven.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\LICENSE-APP.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\RUST-RUNTIME-NOTICES\*"; DestDir: "{app}\RUST-RUNTIME-NOTICES"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#StageDir}\VB-CABLE-NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\VB-CABLE\*"; DestDir: "{app}\VB-CABLE"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]

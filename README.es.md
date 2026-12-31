@@ -6,17 +6,23 @@
 
 ![Logo SoundAven](assets/timbryx.svg)
 
-Ecualizador estéreo para Linux con procesamiento nativo en PipeWire, motor Rust e interfaz Iced. Elige entre 10, 15 y 31 bandas y guarda tus ajustes por perfil.
+Ecualizador estéreo para Linux y Windows, con PipeWire y WASAPI, motor Rust e interfaz Iced. Elige entre 10, 15 y 31 bandas y guarda tus ajustes por perfil.
 
 ![Interfaz SoundAven con 31 bandas y analizador integrado](docs/mixer.png)
 
 *Interfaz de escritorio renderizada con una señal de prueba sintética.*
 
-[Vista previa experimental en Windows](docs/windows-preview.md).
+[Guía de la versión candidata para Windows x64](docs/windows-preview.md).
 
 ## Descargas para Linux
 
-La [web de SoundAven](https://soundaven.dev.ar/) ofrece la versión candidata para Linux x86-64 en AppImage, DEB, RPM y TAR.GZ, con sumas SHA-256. Probada en Ubuntu 22.04, Debian 12 y Fedora 43. El instalador de Windows sigue en preparación.
+La [web de SoundAven](https://soundaven.dev.ar/) ofrece la versión candidata para Linux x86-64 en AppImage, DEB, RPM y TAR.GZ, con sumas SHA-256. Probada en Ubuntu 22.04, Debian 12 y Fedora 43. Windows dispone de una versión candidata x64 independiente.
+
+## Descargas para Windows
+
+Descarga la versión candidata x64 en [GitHub Releases](https://github.com/JoseVale99/SoundAven/releases). El instalador permite instalar VB-CABLE de VB-Audio, crear un acceso directo y arrancar con la sesión. El controlador está firmado por Microsoft; el instalador de SoundAven todavía no cuenta con certificado propio. Probado en Windows 11 x64. Si instalas el controlador, reinicia Windows y selecciona **CABLE Input** (no CABLE In 16ch) como salida de Windows o del reproductor. En SoundAven selecciona tus auriculares o altavoces físicos. Restaura la salida física al cerrar la aplicación. Consulta la [guía de Windows](docs/windows-preview.md).
+
+El código propio de SoundAven tiene licencia MIT; VB-CABLE es donationware y conserva su licencia y avisos originales. Puedes apoyar a VB-Audio en [vb-cable.com](https://www.vb-cable.com/).
 
 ## Primer inicio (Linux)
 
@@ -87,4 +93,4 @@ Los paquetes de desarrollo para Linux x86-64 se generan en `target/dist`. [Guía
 
 ### Inicio con la sesión
 
-Los paquetes DEB y RPM arrancan SoundAven en la bandeja al iniciar sesión. En AppImage y el archivo portátil, abre la aplicación por primera vez desde una ubicación permanente. En **Configuración → General → Iniciar SoundAven al iniciar sesión** puedes desactivarlo o volver a activarlo. Si abres otra vez la aplicación, se muestra el mezclador existente sin iniciar otro motor. No habilites a la vez el servicio systemd independiente. Para Windows se prepara el mismo modo de segundo plano; el instalador queda pendiente de la validación del controlador.
+Los paquetes DEB y RPM arrancan SoundAven en la bandeja al iniciar sesión. En AppImage y el archivo portátil, abre la aplicación por primera vez desde una ubicación permanente. En **Configuración → General → Iniciar SoundAven al iniciar sesión** puedes desactivarlo o volver a activarlo. Si abres otra vez la aplicación, se muestra el mezclador existente sin iniciar otro motor. No habilites a la vez el servicio systemd independiente. En Windows el instalador registra el inicio en segundo plano; se comprobó en Windows 11.
