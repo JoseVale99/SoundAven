@@ -312,11 +312,14 @@ fn native_endpoint_carries_two_independent_streams() {
         pre: -12,
         ..Default::default()
     });
-    let (_, wet) = sample_stage(&mut a, &mut b, &mut source_tap, &mut output_tap);
+    let (wet_source, wet) = sample_stage(&mut a, &mut b, &mut source_tap, &mut output_tap);
+    eprintln!("DSP -12 dB: source {wet_source:?}, output {wet:?}, baseline {baseline:?}");
     for i in 0..2 {
         assert!(
             (wet[i][i] - baseline[i][i] * 0.2512).abs() < 0.003,
-            "DSP gain failed"
+            "DSP gain failed: measured {} expected {}",
+            wet[i][i],
+            baseline[i][i] * 0.2512
         );
     }
     tx.set(timbryx_dsp::Settings {
@@ -324,7 +327,8 @@ fn native_endpoint_carries_two_independent_streams() {
         bypass: true,
         ..Default::default()
     });
-    let (_, dry) = sample_stage(&mut a, &mut b, &mut source_tap, &mut output_tap);
+    let (dry_source, dry) = sample_stage(&mut a, &mut b, &mut source_tap, &mut output_tap);
+    eprintln!("Bypass: source {dry_source:?}, output {dry:?}");
     for i in 0..2 {
         assert!((dry[i][i] - baseline[i][i]).abs() < 0.006, "Bypass failed");
     }
