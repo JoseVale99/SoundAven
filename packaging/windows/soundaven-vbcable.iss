@@ -32,6 +32,8 @@ english.Autostart=Run SoundAven in the background at sign-in
 spanish.Autostart=Iniciar SoundAven en segundo plano al iniciar sesión
 english.DriverFailed=VB-CABLE installation failed. SoundAven is installed, but system audio processing requires the driver. Open the official installer or visit www.vb-cable.com.
 spanish.DriverFailed=No se instaló VB-CABLE. SoundAven está instalado, pero requiere el controlador para procesar el audio del sistema. Abre el instalador oficial o visita www.vb-cable.com.
+english.DriverRestart=VB-CABLE was installed. Restart Windows before using SoundAven.
+spanish.DriverRestart=Se instaló VB-CABLE. Reinicia Windows antes de utilizar SoundAven.
 english.RemoveCable=SoundAven installed VB-CABLE. Other programs might use it now. Remove VB-CABLE too? A restart is required.
 spanish.RemoveCable=SoundAven instaló VB-CABLE. Otros programas podrían usarlo ahora. ¿Eliminar también VB-CABLE? Es necesario reiniciar.
 [Tasks]
@@ -91,6 +93,8 @@ begin
       '-h -i -H', ExpandConstant('{app}\VB-CABLE'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then begin
       RegWriteDWordValue(HKLM, 'Software\SoundAven', 'InstalledVBCable', 1);
       DriverRestart := True;
+      Log('VB-CABLE installed: restart required');
+      if not WizardSilent then MsgBox(CustomMessage('DriverRestart'), mbInformation, MB_OK);
     end else
       MsgBox(CustomMessage('DriverFailed'), mbError, MB_OK);
   end;

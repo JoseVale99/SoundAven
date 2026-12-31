@@ -10,4 +10,7 @@ Professional deployments where users cannot identify or support VB-CABLE require
 Los despliegues profesionales donde los usuarios no pueden identificar o apoyar VB-CABLE requieren las licencias correspondientes.
 The original VB-CABLE package remains proprietary and is not covered by SoundAven's MIT license.
 El paquete original de VB-CABLE mantiene su licencia propia; no está cubierto por la licencia MIT de SoundAven.
-Original end-user license / Licencia original: VB-CABLE\readme.txt.
+Original end-user license / Licencia original: VB-CABLE\readme.txt.If VB-CABLE is newly installed or removed, restart Windows before using audio.
+Si instalas o desinstalas VB-CABLE, reinicia Windows antes de usar el audio.
+Choose CABLE Input as Windows or player output, then choose your physical speakers/headphones in SoundAven. Restore the physical Windows output when not using SoundAven.
+Elige CABLE Input como salida de Windows o del reproductor; selecciona tus altavoces/auriculares físicos en SoundAven. Restaura la salida física de Windows cuando no uses SoundAven.
