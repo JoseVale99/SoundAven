@@ -52,9 +52,21 @@ export async function stagePublished(data, input, output) {
   await writeFile(join(output,"files.json"),JSON.stringify({published:true,version:data.tag,prerelease:data.prerelease,files}));
 }
 
+export async function stageGithubLinks(data, output) {
+  verifyManifest(data);
+  await mkdir(output,{recursive:true});
+  const files = data.files.map(file => ({
+    name:file.name,
+    path:file.name.endsWith(".gz") ? file.name + ".bin" : file.name,
+  }));
+  await writeFile(join(output,"github-links.json"),JSON.stringify({tag:data.tag,files}));
+  await writeFile(join(output,"SHA256SUMS"),data.files.map(f=>f.sha256+"  "+f.name).join("\n")+"\n");
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const [, , input, output, mode] = process.argv;
   const data = verifyManifest(JSON.parse(await readFile(new URL("./published-linux.json",import.meta.url),"utf8")));
+  if (mode === "--github-links") { await stageGithubLinks(data,output); process.exit(0); }
   if (mode === "--fetch") {
     const repo = process.env.GITHUB_REPOSITORY;
     if (repo?.toLowerCase() !== "josevale99/soundaven") throw new Error("Unexpected release repository");

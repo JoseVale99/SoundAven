@@ -68,3 +68,16 @@ test("unavailable D1 never prevents download and never fabricates zero",async()=
   assert.equal((await worker.fetch(req(pkg),env,noTracking)).status,200);
   assert.equal((await worker.fetch(req("/api/download-counts"),env,noTracking)).status,503);
 });
+
+test("legacy public asset paths redirect to GitHub without incrementing Pages counts",async()=>{
+  const env={ASSETS:{fetch:async (input:Request|URL)=>{
+    const url=input instanceof URL?input:new URL(input.url);
+    return url.pathname==="/downloads/github-links.json"
+      ? Response.json({tag:"v0.1.0-rc1",files:manifest.files}) : response();
+  }}};
+  const ctx={waitUntil:()=>assert.fail("redirect must not increment Pages metrics")};
+  const r=await worker.fetch(req(pkg),env,ctx);
+  assert.equal(r.status,302);
+  assert.equal(r.headers.get("location"),"https://github.com/JoseVale99/SoundAven/releases/download/v0.1.0-rc1/"+manifest.files[0].name);
+  assert.equal((await worker.fetch(req("/downloads/unapproved.exe"),env,ctx)).status,200);
+});

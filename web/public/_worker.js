@@ -72,12 +72,32 @@ async function readCounts(env) {
   }
 }
 
+// Preserve previously shared Pages URLs without duplicating assets or counters.
+async function githubRedirect(request, env) {
+  if (!["GET", "HEAD"].includes(request.method)) return null;
+  try {
+    const path = decodeURIComponent(new URL(request.url).pathname.slice("/downloads/".length));
+    const response = await env.ASSETS.fetch(new URL("/downloads/github-links.json", request.url));
+    if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return null;
+    const links = await response.json();
+    if (!validVersion.test(links.tag) || !Array.isArray(links.files)) return null;
+    const file = links.files.find(f => f.path === path);
+    if (!file || !/^[a-z0-9._-]+$/i.test(file.name) || !/^soundaven[-_.]/i.test(file.name)) return null;
+    return Response.redirect("https://github.com/JoseVale99/SoundAven/releases/download/" +
+      encodeURIComponent(links.tag) + "/" + encodeURIComponent(file.name), 302);
+  } catch { return null; }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const path = new URL(request.url).pathname;
     if (path === "/api/download-counts") {
       if (request.method !== "GET") return new Response(null,{status:405,headers:{Allow:"GET"}});
       return readCounts(env);
+    }
+    if (path.startsWith("/downloads/") && path !== "/downloads/github-links.json") {
+      const redirect = await githubRedirect(request, env);
+      if (redirect) return redirect;
     }
     const response = await env.ASSETS.fetch(request);
     if (path.startsWith("/downloads/") && countableRequest(request,response) && env.DOWNLOADS_DB) {

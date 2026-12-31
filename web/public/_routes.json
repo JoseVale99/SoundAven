@@ -1,5 +1,5 @@
 {
   "version": 1,
   "include": ["/api/download-counts", "/downloads/*"],
-  "exclude": ["/downloads/files.json", "/downloads/SHA256SUMS"]
+  "exclude": ["/downloads/files.json", "/downloads/SHA256SUMS", "/downloads/github-links.json"]
 }
