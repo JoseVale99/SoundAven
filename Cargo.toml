@@ -32,6 +32,9 @@ iced_runtime = "0.14"
 cc="1"
 pkg-config="0.3"
 
+[target.'cfg(target_os = "windows")'.build-dependencies]
+embed-resource = "3.0.12"
+
 [patch.crates-io]
 softbuffer = { path = "vendor/softbuffer" }
 

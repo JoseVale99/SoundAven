@@ -1,4 +1,12 @@
 fn main() {
+    #[cfg(target_os = "windows")]
+    {
+        println!("cargo:rerun-if-changed=assets/soundaven.ico");
+        println!("cargo:rerun-if-changed=assets/soundaven.rc");
+        embed_resource::compile("assets/soundaven.rc", embed_resource::NONE)
+            .manifest_required()
+            .expect("Embed SoundAven Windows icon");
+    }
     println!("cargo:rerun-if-changed=src/pw.c");
     if std::env::var("CARGO_CFG_TARGET_OS").unwrap() == "linux" {
         let pw = pkg_config::Config::new()

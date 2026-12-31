@@ -16,6 +16,7 @@ if($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'Microsoft W
 $setup=Get-AuthenticodeSignature -LiteralPath (Join-Path $driver 'VBCABLE_Setup_x64.exe')
 if($setup.Status -ne 'Valid' -or $setup.SignerCertificate.Subject -notmatch 'VB-Audio|Vincent Burel|BUREL VINCENT'){throw "Unexpected setup signature: $($setup.Status) / $($setup.SignerCertificate.Subject)"}
 Copy-Item -LiteralPath $app -Destination (Join-Path $target 'SoundAven.exe')
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\assets\soundaven.ico') -Destination (Join-Path $target 'SoundAven.ico')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\..\LICENSE') -Destination (Join-Path $target 'LICENSE-APP.txt')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'VB-CABLE-NOTICE.txt') -Destination (Join-Path $target 'VB-CABLE-NOTICE.txt')
 Get-Content -LiteralPath (Join-Path $target 'LICENSE-APP.txt'),(Join-Path $target 'VB-CABLE-NOTICE.txt'),(Join-Path $driver 'readme.txt') | Set-Content -LiteralPath (Join-Path $target 'INSTALL-LICENSES.txt') -Encoding UTF8

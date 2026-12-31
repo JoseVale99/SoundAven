@@ -20,6 +20,8 @@ OutputBaseFilename=SoundAven-{#AppVersion}-Windows-x64
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile={#StageDir}\SoundAven.ico
+UninstallDisplayIcon={app}\SoundAven.exe
 LicenseFile={#StageDir}\INSTALL-LICENSES.txt
 InfoBeforeFile={#StageDir}\VB-CABLE-NOTICE.txt
 [Languages]
@@ -39,13 +41,15 @@ spanish.RemoveCable=SoundAven instaló VB-CABLE. Otros programas podrían usarlo
 [Tasks]
 Name: "vbcable"; Description: "{cm:VBCable}"
 Name: "autostart"; Description: "{cm:Autostart}"
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 [Files]
 Source: "{#StageDir}\SoundAven.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\LICENSE-APP.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\VB-CABLE-NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\VB-CABLE\*"; DestDir: "{app}\VB-CABLE"; Flags: ignoreversion recursesubdirs createallsubdirs
 [Icons]
-Name: "{group}\SoundAven"; Filename: "{app}\SoundAven.exe"
+Name: "{group}\SoundAven"; Filename: "{app}\SoundAven.exe"; IconFilename: "{app}\SoundAven.exe"
+Name: "{commondesktop}\SoundAven"; Filename: "{app}\SoundAven.exe"; IconFilename: "{app}\SoundAven.exe"; Tasks: desktopicon
 Name: "{group}\VB-Audio - VB-CABLE website"; Filename: "https://www.vb-cable.com"
 Name: "{group}\VB-CABLE official setup"; Filename: "{app}\VB-CABLE\VBCABLE_Setup_x64.exe"
 [Run]
