@@ -98,6 +98,80 @@ impl Settings {
             && (2..=100).contains(&self.q)
     }
 }
+// The 32-frame coefficient cadence and the sample-rate gain ramps have
+// the same nominal 9 ms time constant. No audio is buffered by these ramps.
+const FILTER_SLEW: f64 = 0.0714;
+const SAMPLE_SLEW: f64 = 0.002313;
+
+fn approach(current: f64, target: f64, rate: f64, epsilon: f64) -> f64 {
+    let delta = target - current;
+    if delta.abs() < epsilon {
+        target
+    } else {
+        current + delta * rate
+    }
+}
+
+// Topology-preserving state-variable bell for a continuously movable center
+// frequency and Q. Its steady-state response equals the RBJ peaking EQ,
+// but its integrator state remains meaningful as the frequency changes.
+#[derive(Copy, Clone)]
+struct Parametric {
+    current: [f64; 3],
+    target: [f64; 3],
+    coefficients: [f64; 4],
+    state: [[f64; 2]; 2],
+}
+impl Parametric {
+    fn new(hz: u16, q: f64, db: f64) -> Self {
+        let target = [(hz as f64).ln(), q.ln(), db];
+        let mut out = Self {
+            current: target,
+            target,
+            coefficients: [0.; 4],
+            state: [[0.; 2]; 2],
+        };
+        out.recalculate();
+        out
+    }
+    fn recalculate(&mut self) {
+        let [hz, q, db] = self.current;
+        let g = (std::f64::consts::PI * hz.exp() / 48000.).tan();
+        let a = 10f64.powf(db / 40.);
+        let k = 1. / (q.exp() * a);
+        let a1 = 1. / (1. + g * (g + k));
+        let a2 = g * a1;
+        self.coefficients = [a1, a2, g * a2, k * (a * a - 1.)];
+    }
+    fn retarget(&mut self, hz: u16, q: f64, db: f64) {
+        self.target = [(hz as f64).ln(), q.ln(), db];
+    }
+    fn slew(&mut self) {
+        if self.current == self.target {
+            return;
+        }
+        for (i, (current, target)) in self.current.iter_mut().zip(self.target).enumerate() {
+            *current = approach(
+                *current,
+                target,
+                FILTER_SLEW,
+                if i == 2 { 0.0005 } else { 0.00001 },
+            );
+        }
+        self.recalculate();
+    }
+    fn run(&mut self, channel: usize, x: f64) -> f64 {
+        let [a1, a2, a3, mix] = self.coefficients;
+        let [s1, s2] = self.state[channel];
+        let v3 = x - s2;
+        let v1 = a1 * s1 + a2 * v3;
+        let v2 = s2 + a2 * s1 + a3 * v3;
+        self.state[channel] =
+            [2. * v1 - s1, 2. * v2 - s2].map(|v| if v.abs() < 1e-30 { 0. } else { v });
+        x + mix * v1
+    }
+}
+
 // Keep sample history independent of changing coefficients. Smooth dB targets
 // during ordinary edits; topology changes retain the existing crossfade.
 #[derive(Default, Copy, Clone)]
@@ -108,6 +182,7 @@ struct Bell {
     q: f64,
     db: f64,
     target: f64,
+    variable: Option<Parametric>,
 }
 impl Bell {
     fn coefficients(hz: u16, q: f64, db: f64) -> [f64; 5] {
@@ -124,7 +199,7 @@ impl Bell {
         ]
     }
     fn set(&mut self, hz: u16, q: f64, db: f64) {
-        if self.hz != hz || self.q != q || self.db != db {
+        if self.variable.take().is_some() || self.hz != hz || self.q != q || self.db != db {
             self.history = [[0.; 4]; 2];
         }
         self.hz = hz;
@@ -133,10 +208,22 @@ impl Bell {
         self.target = db;
         self.c = Self::coefficients(hz, q, db);
     }
+    fn set_variable(&mut self, hz: u16, q: f64, db: f64) {
+        self.variable = Some(Parametric::new(hz, q, db));
+    }
+    fn retarget_variable(&mut self, hz: u16, q: f64, db: f64) {
+        if let Some(variable) = &mut self.variable {
+            variable.retarget(hz, q, db);
+        }
+    }
     fn retarget(&mut self, db: f64) {
         self.target = db;
     }
     fn slew(&mut self) {
+        if let Some(variable) = &mut self.variable {
+            variable.slew();
+            return;
+        }
         let delta = self.target - self.db;
         if delta == 0. {
             return;
@@ -146,11 +233,14 @@ impl Bell {
         self.db = if delta.abs() < 0.0005 {
             self.target
         } else {
-            self.db + delta * 0.0714
+            self.db + delta * FILTER_SLEW
         };
         self.c = Self::coefficients(self.hz, self.q, self.db);
     }
     fn run(&mut self, i: usize, x: f64) -> f64 {
+        if let Some(variable) = &mut self.variable {
+            return variable.run(i, x);
+        }
         let [x1, x2, y1, y2] = self.history[i];
         let [b0, b1, b2, a1, a2] = self.c;
         let y = if self.db == 0. {
@@ -302,14 +392,14 @@ impl Engine {
         if s == self.s {
             return;
         }
-        if s.gain.len() == self.s.gain.len() && s.freq == self.s.freq && s.q == self.s.q {
+        if s.gain.len() == self.s.gain.len() {
             let n = s.gain.len();
             for (filter, &gain) in self.filters[..n].iter_mut().zip(s.gain.iter()) {
                 filter.retarget(gain as f64);
             }
-            self.filters[n].retarget(s.peak as f64);
-            self.filters[n + 1].retarget(s.fx[0] as f64 * 0.08);
-            self.filters[n + 2].retarget(s.fx[4] as f64 * 0.09);
+            self.filters[n].retarget_variable(s.freq, s.q as f64 / 10., s.peak as f64);
+            self.filters[n + 1].retarget_variable(3600, 0.6, s.fx[0] as f64 * 0.08);
+            self.filters[n + 2].retarget_variable(85, 0.6, s.fx[4] as f64 * 0.09);
             self.level = 10f64.powf(s.pre as f64 / 20.);
             self.s = s;
             return;
@@ -329,9 +419,9 @@ impl Engine {
         for (i, &h) in s.gain.hz().iter().enumerate() {
             self.filters[i].set(h, q, s.gain[i] as f64)
         }
-        self.filters[n].set(s.freq, s.q as f64 / 10., s.peak as f64);
-        self.filters[n + 1].set(3600, 0.6, s.fx[0] as f64 * 0.08);
-        self.filters[n + 2].set(85, 0.6, s.fx[4] as f64 * 0.09);
+        self.filters[n].set_variable(s.freq, s.q as f64 / 10., s.peak as f64);
+        self.filters[n + 1].set_variable(3600, 0.6, s.fx[0] as f64 * 0.08);
+        self.filters[n + 2].set_variable(85, 0.6, s.fx[4] as f64 * 0.09);
         self.level = 10f64.powf(s.pre as f64 / 20.);
         self.s = s;
     }
@@ -354,7 +444,7 @@ impl Engine {
             });
             let [_, room, width, boost, _] = self.s.fx.map(|v| v as f64 / 100.);
             for (current, target) in self.smooth.iter_mut().zip([self.level, room, width, boost]) {
-                *current += (target - *current) * 0.005;
+                *current = approach(*current, target, SAMPLE_SLEW, 1e-8);
             }
             let [level, room, width, boost] = self.smooth;
             let mut y = dry;
@@ -404,7 +494,7 @@ impl Engine {
             let side = (y[0] - y[1]) * width * 0.38;
             y[0] += side + (early_l * 0.26 + r * 0.28 + late[0]) * room;
             y[1] += -side + (early_r * 0.26 + l * 0.28 + late[1]) * room;
-            self.mix += ((!self.s.bypass as u8) as f64 - self.mix) * 0.005;
+            self.mix = approach(self.mix, (!self.s.bypass as u8) as f64, SAMPLE_SLEW, 1e-8);
             for i in 0..2 {
                 y[i] = dry[i] + self.mix * (y[i] - dry[i]);
             }
@@ -696,4 +786,101 @@ fn live_band_edits_retarget_without_resetting_history() {
     engine.process(&mut samples);
     assert!((engine.filters[0].db - 6.).abs() < 0.001);
     assert!(samples.iter().all(|f| f[0] == -f[1]));
+}
+
+#[test]
+fn modulated_bells_match_original_static_response() {
+    // Verify the full parameter range, including high-Q extremes and
+    // clarity/bass centers, without changing any saved profile's EQ curve.
+    for hz in [20, 85, 1000, 3600, 20000] {
+        for q in [0.2, 0.6, 1., 5.1, 10.] {
+            for db in [-12., 0., 8., 12.] {
+                let mut old = Bell::default();
+                old.set(hz, q, db);
+                let mut new = Parametric::new(hz, q, db);
+                let mut max_error: f64 = 0.;
+                for i in 0..4800 {
+                    let x = if i == 0 {
+                        0.15
+                    } else {
+                        0.025 * (std::f64::consts::TAU * f64::from(hz) * i as f64 / 48000.).sin()
+                    };
+                    max_error = max_error.max((old.run(0, x) - new.run(0, x)).abs());
+                }
+                assert!(max_error < 1e-8, "{hz} Hz Q {q} {db} dB: {max_error}");
+            }
+        }
+    }
+}
+
+#[test]
+fn all_controls_follow_latest_target_without_restarting_the_filter_bank() {
+    let mut e = Engine::default();
+    let mut s = Settings::default();
+    let mut rng = 123456789_u32;
+    for block in 0..1200 {
+        rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+        s.freq = 20 + (rng % 19981) as u16;
+        s.q = 2 + ((rng >> 16) % 99) as u16;
+        s.peak = (rng % 25) as i16 - 12;
+        s.pre = -6 + ((rng >> 12) % 13) as i16;
+        s.fx = std::array::from_fn(|i| ((rng >> (i * 5)) % 101) as u8);
+        s.bypass = block % 17 == 0;
+        e.configure(s);
+        let mut frames: [[f32; 2]; 37] = std::array::from_fn(|i| {
+            let t = (block * 37 + i) as f64 / 48000.;
+            let x = (0.025 * (std::f64::consts::TAU * 85. * t).sin()
+                + 0.015 * (std::f64::consts::TAU * 3100. * t).sin()) as f32;
+            [x, -0.6 * x]
+        });
+        e.process(&mut frames);
+        assert_eq!(e.remaining, 0);
+        assert!(e.pending.is_none());
+        assert!(
+            frames
+                .iter()
+                .flatten()
+                .all(|x| x.is_finite() && x.abs() < 0.99)
+        );
+    }
+    let target = Settings {
+        freq: 3034,
+        q: 51,
+        peak: -4,
+        pre: -3,
+        fx: [17, 63, 20, 5, 16],
+        ..Settings::default()
+    };
+    e.configure(target);
+    e.process(&mut [[0.; 2]; 9600]);
+    let n = target.gain.len();
+    for filter in &e.filters[n..n + 3] {
+        let p = filter.variable.unwrap();
+        assert_eq!(p.current, p.target);
+    }
+    assert!((e.smooth[0] - 10f64.powf(-3. / 20.)).abs() < 1e-7);
+    assert_eq!(e.s, target);
+    e.configure(Settings::default());
+    e.process(&mut [[0.; 2]; 9600]);
+    assert_eq!(e.s, Settings::default());
+    assert_eq!(e.smooth, [1., 0., 0., 0.]);
+}
+
+#[test]
+fn moving_frequency_and_q_keeps_the_bass_filter_history() {
+    let mut e = Engine::default();
+    let mut s = Settings {
+        fx: [20, 0, 0, 0, 70],
+        peak: 4,
+        ..Settings::default()
+    };
+    e.configure(s);
+    e.process(&mut [[0.05, -0.05]; 4096]);
+    let n = s.gain.len();
+    let history = e.filters[n + 2].variable.unwrap().state;
+    s.freq = 3000;
+    s.q = 51;
+    e.configure(s);
+    assert_eq!(e.filters[n + 2].variable.unwrap().state, history);
+    assert_eq!(e.remaining, 0);
 }
