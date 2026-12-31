@@ -219,14 +219,29 @@ fn select_source(list: Vec<Endpoint>, explicit: Option<&str>) -> Result<Endpoint
             .find(|e| e.id == id && (e.own || e.vbcable || virtual_endpoint(&e.label)))
             .ok_or_else(|| "Windows preview: virtual audio endpoint unavailable".into());
     }
-    let mut supported = list.into_iter().filter(|e| e.own || e.vbcable);
-    let source = supported.next().ok_or(
+    // Pack46 exposes a standard stereo input plus a separate 16-channel pin.
+    // The label breaks a tie only AFTER verifying the signed-driver PnP identity;
+    // a renamed physical endpoint or another virtual cable cannot be selected.
+    let mut cables: Vec<_> = list.iter().filter(|e| e.vbcable).collect();
+    if cables.len() > 1 {
+        cables.retain(|e| {
+            e.label.eq_ignore_ascii_case("CABLE Input")
+                || e.label.to_ascii_lowercase().starts_with("cable input (")
+        });
+        if cables.len() != 1 {
+            return Err("Multiple VB-CABLE inputs detected; select the standard CABLE Input or configure its exact endpoint".into());
+        }
+    }
+    if let Some(cable) = cables.first() {
+        return Ok((*cable).clone());
+    }
+    let mut own = list.into_iter().filter(|e| e.own);
+    let source = own.next().ok_or(
         "VB-CABLE not detected; install the official signed VB-CABLE driver and select CABLE Input in Windows Sound settings",
     )?;
-    if supported.next().is_some() {
+    if own.next().is_some() {
         return Err(
-            "Multiple supported virtual audio endpoints detected; configure a specific endpoint"
-                .into(),
+            "Multiple SoundAven playback endpoints detected; configure a specific endpoint".into(),
         );
     }
     Ok(source)
@@ -261,6 +276,13 @@ fn automatic_source_requires_device_identity_and_is_unambiguous() {
     assert_eq!(select_source(cable_only.clone(), None).unwrap().id, "cable");
     cable.id = "second-cable".into();
     cable_only.push(cable);
+    assert!(select_source(cable_only.clone(), None).is_err());
+    cable_only[3].label = "CABLE Input (VB-Audio Virtual Cable)".into();
+    cable_only[4].label = "CABLE In 16ch (VB-Audio Virtual Cable)".into();
+    assert_eq!(select_source(cable_only.clone(), None).unwrap().id, "cable");
+    cable_only.push(e("fake", "CABLE Input (VB-Audio Virtual Cable)", false));
+    assert_eq!(select_source(cable_only.clone(), None).unwrap().id, "cable");
+    cable_only[4].label = "CABLE Input (VB-Audio Virtual Cable)".into();
     assert!(select_source(cable_only, None).is_err());
     let mut duplicate = mock;
     duplicate.push(e("own-two", "SoundAven Audio Enhancer", true));
