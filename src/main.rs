@@ -212,6 +212,8 @@ enum Msg {
     Language(bool),
     Automatic(bool),
     Autostart(bool),
+    #[cfg(target_os = "windows")]
+    OpenWindowsSoundSettings,
     SessionPoll,
     Open,
     Apply,
@@ -737,6 +739,15 @@ impl App {
                     }
                 }
             }
+            #[cfg(target_os = "windows")]
+            Msg::OpenWindowsSoundSettings => {
+                if let Err(error) = std::process::Command::new("explorer.exe")
+                    .arg("ms-settings:sound")
+                    .spawn()
+                {
+                    self.status = error.to_string();
+                }
+            }
             Msg::Autostart(on) => match autostart::set(on) {
                 Ok(()) => {
                     self.autostart_enabled = on;
@@ -817,9 +828,11 @@ impl App {
                             #[cfg(target_os = "windows")]
                             routing::Event::WindowsSource(source) => {
                                 self.status = if self.look.es {
-                                    format!("Vista previa: selecciona {source} en el reproductor")
+                                    format!(
+                                        "Selecciona {source} como salida de Windows o del reproductor"
+                                    )
                                 } else {
-                                    format!("Preview: select {source} in your player")
+                                    format!("Select {source} as Windows or player output")
                                 };
                             }
                             #[cfg(target_os = "linux")]
