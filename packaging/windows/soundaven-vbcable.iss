@@ -54,16 +54,39 @@ Filename: "{app}\SoundAven.exe"; Parameters: "--unregister-autostart"; RunOnceId
 var
   DriverRestart: Boolean;
 
-function CablePresent: Boolean;
+// Verify the actual active render endpoint by PnP identity, not a stale service key.
+function CableState: Integer;
+var
+  Code, I: Integer;
+  Output: TExecOutput;
 begin
-  Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\VBAudioVACMME');
+  Result := -1;
+  if not ExecAndCaptureOutput(ExpandConstant('{app}\SoundAven.exe'),
+    '--windows-endpoints', ExpandConstant('{app}'), SW_HIDE,
+    ewWaitUntilTerminated, Code, Output) then exit;
+  if (Code <> 0) or Output.Error then exit;
+  Result := 0;
+  for I := 0 to GetArrayLength(Output.StdOut)-1 do begin
+    if (Pos('VB-CABLE | ', Output.StdOut[I]) = 1) or
+      (Pos('DEFAULT VB-CABLE | ', Output.StdOut[I]) = 1) then begin
+      Result := 1;
+      exit;
+    end;
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Code: Integer;
+  Code, State: Integer;
 begin
-  if (CurStep = ssPostInstall) and WizardIsTaskSelected('vbcable') and not CablePresent then begin
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('vbcable') then begin
+    State := CableState;
+    Log(Format('VB-CABLE endpoint detection: %d', [State]));
+    if State = 1 then exit;
+    if State < 0 then begin
+      MsgBox(CustomMessage('DriverFailed'), mbError, MB_OK);
+      exit;
+    end;
     if Exec(ExpandConstant('{app}\VB-CABLE\VBCABLE_Setup_x64.exe'),
       '-h -i -H', ExpandConstant('{app}\VB-CABLE'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then begin
       RegWriteDWordValue(HKLM, 'Software\SoundAven', 'InstalledVBCable', 1);
@@ -85,7 +108,7 @@ var
 begin
   if (CurUninstallStep = usUninstall) and
     RegQueryDWordValue(HKLM, 'Software\SoundAven', 'InstalledVBCable', Owned) and
-    (Owned = 1) and CablePresent then begin
+    (Owned = 1) and (CableState = 1) then begin
     if MsgBox(CustomMessage('RemoveCable'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then begin
       if Exec(ExpandConstant('{app}\VB-CABLE\VBCABLE_Setup_x64.exe'),
         '-h -u -H', ExpandConstant('{app}\VB-CABLE'), SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
