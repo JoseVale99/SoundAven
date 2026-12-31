@@ -1,6 +1,6 @@
-//! Windows development backend. Explicit opt-in to a separately installed
-//! virtual rendering endpoint; never capture a physical endpoint or microphone.
-//! This is not a distributable virtual-driver implementation.
+//! Windows backend for the signed VB-CABLE virtual render endpoint or the
+//! native lab driver; never capture physical outputs or microphones.
+//! Routes audio without changing the Windows default device.
 use super::{OutputDevice, Pending};
 #[path = "windows_buffer.rs"]
 mod windows_buffer;
@@ -84,6 +84,7 @@ struct Endpoint {
     key: String,
     form: Option<u32>,
     own: bool,
+    vbcable: bool,
 }
 fn endpoints(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
     let collection = enumerator
@@ -98,12 +99,14 @@ fn endpoints(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
         let key = label.clone();
         let form = metadata.as_ref().and_then(|m| m.form_factor(&id).ok());
         let own = windows_devices::is_soundaven_endpoint(&id);
+        let vbcable = windows_devices::is_vbcable_endpoint(&id);
         list.push(Endpoint {
             id,
             label,
             key,
             form,
             own,
+            vbcable,
         });
     }
     // Windows usually includes the driver in the name. Disambiguate duplicates.
@@ -161,7 +164,7 @@ fn outputs(enumerator: &DeviceEnumerator) -> Result<Vec<Endpoint>, String> {
     let communications = default(Role::Communications);
     let last = windows_devices::remembered(&preference_path());
     let mut list = endpoints(enumerator)?;
-    list.retain(|d| !d.own && !virtual_endpoint(&d.label));
+    list.retain(|d| !d.own && !d.vbcable && !virtual_endpoint(&d.label));
     sort_outputs(
         &mut list,
         console.as_deref(),
@@ -179,6 +182,7 @@ fn selects_earphones_over_digital_when_virtual_is_default() {
         key: label.into(),
         form: Some(form),
         own: false,
+        vbcable: false,
     };
     let mut list = vec![
         e("hdmi", "NVIDIA Digital Output", 9),
@@ -212,14 +216,17 @@ fn select_source(list: Vec<Endpoint>, explicit: Option<&str>) -> Result<Endpoint
     if let Some(id) = explicit {
         return list
             .into_iter()
-            .find(|e| e.id == id && (e.own || virtual_endpoint(&e.label)))
+            .find(|e| e.id == id && (e.own || e.vbcable || virtual_endpoint(&e.label)))
             .ok_or_else(|| "Windows preview: virtual audio endpoint unavailable".into());
     }
-    let mut own = list.into_iter().filter(|e| e.own);
-    let source = own.next().ok_or("SoundAven Audio Enhancer driver not found; install the signed driver or configure a preview source")?;
-    if own.next().is_some() {
+    let mut supported = list.into_iter().filter(|e| e.own || e.vbcable);
+    let source = supported.next().ok_or(
+        "VB-CABLE not detected; install the official signed VB-CABLE driver and select CABLE Input in Windows Sound settings",
+    )?;
+    if supported.next().is_some() {
         return Err(
-            "Multiple SoundAven playback endpoints detected; choose a specific endpoint".into(),
+            "Multiple supported virtual audio endpoints detected; configure a specific endpoint"
+                .into(),
         );
     }
     Ok(source)
@@ -232,6 +239,7 @@ fn automatic_source_requires_device_identity_and_is_unambiguous() {
         key: label.into(),
         form: Some(1),
         own,
+        vbcable: false,
     };
     let mock = vec![
         e("physical", "Speakers", false),
@@ -246,6 +254,14 @@ fn automatic_source_requires_device_identity_and_is_unambiguous() {
     );
     assert!(select_source(mock.clone(), Some("physical")).is_err());
     assert!(select_source(mock[..3].to_vec(), None).is_err());
+    let mut cable = e("cable", "Renamed VB-CABLE", false);
+    cable.vbcable = true;
+    let mut cable_only = mock[..3].to_vec();
+    cable_only.push(cable.clone());
+    assert_eq!(select_source(cable_only.clone(), None).unwrap().id, "cable");
+    cable.id = "second-cable".into();
+    cable_only.push(cable);
+    assert!(select_source(cable_only, None).is_err());
     let mut duplicate = mock;
     duplicate.push(e("own-two", "SoundAven Audio Enhancer", true));
     assert!(select_source(duplicate, None).is_err());
@@ -271,6 +287,8 @@ pub fn endpoint_report() -> Result<Vec<String>, String> {
                 },
                 if e.own {
                     "SOUNDAVEN"
+                } else if e.vbcable {
+                    "VB-CABLE"
                 } else if virtual_endpoint(&e.label) {
                     "VIRTUAL"
                 } else {

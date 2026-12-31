@@ -112,12 +112,11 @@ fn remembered_physical_endpoint_survives_restart_and_can_be_replaced() {
 }
 
 /// Match the actual PnP parent, not a mutable/localized endpoint label.
-/// A third-party endpoint must never be captured automatically.
+/// Only recognize explicitly supported virtual drivers by verified PnP identity.
 pub fn is_soundaven_endpoint(id: &str) -> bool {
     matches_endpoint(id, "ROOT\\SOUNDAVEN_AUDIO", "SoundAvenAudio")
 }
 
-#[cfg(test)]
 pub fn is_vbcable_endpoint(id: &str) -> bool {
     matches_endpoint(id, "VBAudioVACWDM", "VBAudioVACMME")
 }

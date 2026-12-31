@@ -245,14 +245,13 @@ fn native_endpoint_carries_two_independent_streams() {
     let en = DeviceEnumerator::new().unwrap();
     let compat = std::env::var("SOUNDAVEN_LAB_VBCABLE").as_deref() == Ok("1");
     let own = if compat {
-        let id = std::env::var("SOUNDAVEN_WINDOWS_SOURCE")
-            .expect("Explicit isolated VB-CABLE endpoint ID");
         assert!(
-            windows_devices::is_vbcable_endpoint(&id),
-            "Require actual VBAudioVACWDM + VBAudioVACMME service"
+            std::env::var_os("SOUNDAVEN_WINDOWS_SOURCE").is_none(),
+            "Verify automatic detection without an override"
         );
-        let chosen = select_source(endpoints(&en).unwrap(), Some(&id)).unwrap();
-        assert!(!chosen.own);
+        let chosen = select_source(endpoints(&en).unwrap(), None).unwrap();
+        assert!(windows_devices::is_vbcable_endpoint(&chosen.id));
+        assert!(chosen.vbcable && !chosen.own);
         eprintln!("Verifying unchanged VB-CABLE compatibility route, not the native driver");
         chosen
     } else {

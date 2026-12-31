@@ -1,0 +1,13 @@
+VB-CABLE by VB-Audio / VB-CABLE de VB-Audio
+Official website / Sitio oficial: https://www.vb-cable.com/
+VB-CABLE is distributed under the VB-Audio donationware model.
+If you find it useful, you are welcome to support VB-Audio by making a donation or purchasing a license.
+VB-CABLE se distribuye bajo el modelo donationware de VB-Audio.
+Si te resulta útil, puedes apoyar a VB-Audio mediante una donación o comprando una licencia.
+Licensing / Licencias: https://vb-audio.com/Services/licensing.htm
+Donation / Donaciones: https://shop.vb-audio.com/en/win-apps/11-vb-cable.html
+Professional deployments where users cannot identify or support VB-CABLE require appropriate licenses.
+Los despliegues profesionales donde los usuarios no pueden identificar o apoyar VB-CABLE requieren las licencias correspondientes.
+The original VB-CABLE package remains proprietary and is not covered by SoundAven's MIT license.
+El paquete original de VB-CABLE mantiene su licencia propia; no está cubierto por la licencia MIT de SoundAven.
+Original end-user license / Licencia original: VB-CABLE\readme.txt.

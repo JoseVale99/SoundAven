@@ -42,3 +42,25 @@ Windows 10 support is not promised (the underlying driver targets Windows 11).
 ## Session startup
 
 The application supports `--background` (tray-only when the notification area is available), `--register-autostart` and `--unregister-autostart`. The future installer must call the former only from the actual installed binary in the interactive user context on initial installation, honor the user's choice, and unregister on uninstall. The General settings toggle manages the same HKCU Run entry. No administrator rights, system-wide startup task, or driver changes are needed. The code is checked by Windows CI, but a real login and installer test remain required.
+
+## Optional VB-CABLE distribution (Windows x64)
+
+VB-CABLE is developed by VB-Audio: https://www.vb-cable.com/.
+The original Pack46 may be shipped as-is in an optional SoundAven installer
+under VB-Audio's donationware conditions. Users can support VB-Audio via
+https://shop.vb-audio.com/en/win-apps/11-vb-cable.html. Professional
+deployments where users cannot identify or support VB-CABLE require the
+appropriate licenses. The separate vendor license is not MIT. See
+https://vb-audio.com/Services/licensing.htm and the original package readme.
+
+Run stage-vbcable.ps1 with the approved original ZIP and built executable,
+then compile soundaven-vbcable.iss with Inno Setup using /DStageDir=... .
+Show the notices and license before driver installation. Keep the installed
+driver package unmodified; never silently uninstall a pre-existing shared driver.
+Restart after driver installation/removal. Select CABLE Input (VB-Audio Virtual
+Cable) as the Windows output or only in the desired application's audio mixer;
+select the physical headphones/speakers in SoundAven, never CABLE Input as its
+physical output. To restore unprocessed system audio when SoundAven is closed,
+select the physical output in Windows. Do not change default audio devices
+automatically. Validate the resulting installer in an isolated standard-security
+Windows VM before any public release.
