@@ -101,6 +101,25 @@ impl Settings {
 // The 32-frame coefficient cadence and the sample-rate gain ramps have
 // the same nominal 9 ms time constant. No audio is buffered by these ramps.
 const FILTER_SLEW: f64 = 0.0714;
+const CLARITY_Q: f64 = 0.48;
+const CLARITY_DB_PER_PERCENT: f64 = 0.085;
+
+/// Small-signal gain of the parametric bell at the requested frequency.
+/// Uses the same 48 kHz peaking response as the audio engine, with no
+/// limiter, preamp, other bands, or effects included.
+pub fn parametric_response_db(freq: f64, center: u16, q: u16, db: i16) -> f64 {
+    if db == 0 {
+        return 0.;
+    }
+    let w = std::f64::consts::TAU * freq.clamp(20., 20000.) / 48000.;
+    let w0 = std::f64::consts::TAU * f64::from(center) / 48000.;
+    let (sin, cos) = w.sin_cos();
+    let (sin0, cos0) = w0.sin_cos();
+    let u = (cos - cos0).powi(2);
+    let v = (sin * sin0 / (2. * f64::from(q) / 10.)).powi(2);
+    let a2 = 10f64.powf(f64::from(db) / 20.);
+    10. * ((u + v * a2) / (u + v / a2)).log10()
+}
 const SAMPLE_SLEW: f64 = 0.002313;
 
 fn approach(current: f64, target: f64, rate: f64, epsilon: f64) -> f64 {
@@ -398,7 +417,11 @@ impl Engine {
                 filter.retarget(gain as f64);
             }
             self.filters[n].retarget_variable(s.freq, s.q as f64 / 10., s.peak as f64);
-            self.filters[n + 1].retarget_variable(3600, 0.6, s.fx[0] as f64 * 0.08);
+            self.filters[n + 1].retarget_variable(
+                3600,
+                CLARITY_Q,
+                s.fx[0] as f64 * CLARITY_DB_PER_PERCENT,
+            );
             self.filters[n + 2].retarget_variable(85, 0.6, s.fx[4] as f64 * 0.09);
             self.level = 10f64.powf(s.pre as f64 / 20.);
             self.s = s;
@@ -420,7 +443,7 @@ impl Engine {
             self.filters[i].set(h, q, s.gain[i] as f64)
         }
         self.filters[n].set_variable(s.freq, s.q as f64 / 10., s.peak as f64);
-        self.filters[n + 1].set_variable(3600, 0.6, s.fx[0] as f64 * 0.08);
+        self.filters[n + 1].set_variable(3600, CLARITY_Q, s.fx[0] as f64 * CLARITY_DB_PER_PERCENT);
         self.filters[n + 2].set_variable(85, 0.6, s.fx[4] as f64 * 0.09);
         self.level = 10f64.powf(s.pre as f64 / 20.);
         self.s = s;
@@ -471,9 +494,13 @@ impl Engine {
             }
             // Dynamics applies a linked gain to both channels before the wet
             // return. Quiet passages get more lift than already-loud ones.
-            let peak = y[0].abs().max(y[1].abs());
+            // Detect the signal independently of the user's manual preamp.
+            // Otherwise the compressor counteracts a preamp adjustment.
+            // The actual audio still receives the preamp before the EQ and
+            // the final limiter remains responsible for headroom.
+            let peak = y[0].abs().max(y[1].abs()) / level;
             self.env += (peak - self.env) * if peak > self.env { 0.01 } else { 0.00015 };
-            let target_gain = 1. + boost * (2.1 / (1. + self.env * 6.) - 0.50);
+            let target_gain = 1. + boost * (2.6 / (1. + self.env * 4.) - 0.78);
             let speed = if target_gain < self.dynamic_gain {
                 0.015
             } else {
@@ -491,7 +518,7 @@ impl Engine {
             self.delay[self.pos] = y;
             self.pos = (self.pos + 1) % self.delay.len();
             let late = self.room.process(y);
-            let side = (y[0] - y[1]) * width * 0.38;
+            let side = (y[0] - y[1]) * width * 0.50;
             y[0] += side + (early_l * 0.26 + r * 0.28 + late[0]) * room;
             y[1] += -side + (early_r * 0.26 + l * 0.28 + late[1]) * room;
             self.mix = approach(self.mix, (!self.s.bypass as u8) as f64, SAMPLE_SLEW, 1e-8);
@@ -883,4 +910,63 @@ fn moving_frequency_and_q_keeps_the_bass_filter_history() {
     e.configure(s);
     assert_eq!(e.filters[n + 2].variable.unwrap().state, history);
     assert_eq!(e.remaining, 0);
+}
+
+#[test]
+fn parametric_frequency_q_and_gain_are_independently_audible() {
+    fn measured(s: Settings, hz: f64) -> f64 {
+        let mut e = Engine::default();
+        e.configure(s);
+        let mut signal: Vec<_> = (0..48000)
+            .map(|i| [(0.025 * (std::f64::consts::TAU * hz * i as f64 / 48000.).sin()) as f32; 2])
+            .collect();
+        assert!(!e.process(&mut signal));
+        let energy: f64 = signal[24000..]
+            .iter()
+            .map(|f| f64::from(f[0]).powi(2))
+            .sum::<f64>()
+            / 24000.;
+        20. * (energy.sqrt() / (0.025 / 2f64.sqrt())).log10()
+    }
+    let mut s = Settings {
+        freq: 3000,
+        q: 51,
+        peak: -4,
+        ..Settings::default()
+    };
+    assert!((measured(s, 3000.) + 4.).abs() < 0.02);
+    let narrow = measured(s, 2000.);
+    s.q = 10;
+    let wide = measured(s, 2000.);
+    assert!(wide < narrow - 1.0);
+    assert!((measured(s, 2000.) - parametric_response_db(2000., s.freq, s.q, s.peak)).abs() < 0.02);
+    s.freq = 2000;
+    assert!((measured(s, 2000.) + 4.).abs() < 0.02);
+    s.peak = 12;
+    assert!((measured(s, 2000.) - 12.).abs() < 0.02);
+    s.peak = 0;
+    assert!(measured(s, 2000.).abs() < 0.02);
+}
+
+#[test]
+fn preamp_remains_true_to_its_db_even_with_dynamics() {
+    fn output(pre: i16) -> f64 {
+        let mut e = Engine::default();
+        let s = Settings {
+            pre,
+            fx: [0, 0, 0, 70, 0],
+            ..Settings::default()
+        };
+        e.configure(s);
+        let mut frames = [[0.04, -0.02]; 9600];
+        assert!(!e.process(&mut frames));
+        f64::from(frames[9599][0])
+    }
+    for pre in [-12, -6, 0, 6, 12] {
+        let measured = 20. * (output(pre) / output(0)).log10();
+        assert!(
+            (measured - f64::from(pre)).abs() < 0.02,
+            "{pre}: {measured}"
+        );
+    }
 }

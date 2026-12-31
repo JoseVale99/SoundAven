@@ -227,6 +227,27 @@ enum Msg {
 // Iced 0.14's software renderer damages centered pick-list text from
 // its baseline down. Draw the label top-aligned so both buffers repaint
 // the complete previous value, including when a preset becomes custom.
+// Equal travel per octave provides low-frequency precision. Profiles
+// still persist exact integer Hz, not a slider position.
+fn freq_to_slider(hz: u16) -> u16 {
+    (1000. * (f64::from(hz) / 20.).log10() / 3.)
+        .round()
+        .clamp(0., 1000.) as u16
+}
+fn slider_to_freq(value: u16) -> u16 {
+    (20. * 10f64.powf(f64::from(value) * 3. / 1000.))
+        .round()
+        .clamp(20., 20000.) as u16
+}
+
+#[test]
+fn frequency_slider_is_logarithmic() {
+    assert_eq!(slider_to_freq(0), 20);
+    assert_eq!(slider_to_freq(1000), 20000);
+    assert!((slider_to_freq(freq_to_slider(3034)) as i32 - 3034).abs() < 12);
+    assert!(slider_to_freq(100) < 50);
+}
+
 fn selector<'a, T>(
     options: &'a [T],
     selected: Option<&'a T>,
@@ -1986,7 +2007,11 @@ impl App {
                                 .padding([5, 8])
                                 .on_press(Msg::ToggleEqSpectrum),
                             Space::new().width(Fill),
-                            text(format!("Pre  {:+} dB", s.pre)).size(14),
+                            tooltip(
+                                text(format!("Pre  {:+} dB", s.pre)).size(14),
+                                text(t("Overall gain before EQ; limiter protects loud peaks", "Ganancia global antes del EQ; el limitador protege los picos")).size(12),
+                                tooltip::Position::Top
+                            ),
                             slider(-12..=12, s.pre, move |pre| Msg::Set(Settings { pre, ..s }))
                                 .width(105),
                             button(t("Reset", "Reiniciar"))
@@ -2017,13 +2042,21 @@ impl App {
             .height(iced::Length::FillPortion(2)),
             container(
                 row![
-                    text(t("Parametric", "Paramétrico")),
+                    tooltip(
+                        text(t("Parametric", "Paramétrico")),
+                        text(t("Dashed trace shows this filter only", "La curva punteada muestra solo este filtro")).size(12),
+                        tooltip::Position::Top
+                    ),
                     text(format!("{} Hz", s.freq)).size(14),
-                    slider(20..=20000, s.freq, move |freq| Msg::Set(Settings {
-                        freq,
+                    slider(0..=1000, freq_to_slider(s.freq), move |position| Msg::Set(Settings {
+                        freq: slider_to_freq(position),
                         ..s
                     })),
-                    text(format!("Q {:.1}", s.q as f32 / 10.)).size(14),
+                    tooltip(
+                        text(format!("Q {:.1}", s.q as f32 / 10.)).size(14),
+                        text(t("Higher Q = narrower range; gain must be nonzero", "Q alto = rango estrecho; ajusta la ganancia para oírlo")).size(12),
+                        tooltip::Position::Top
+                    ),
                     slider(2..=100, s.q, move |q| Msg::Set(Settings { q, ..s })),
                     text(format!("{:+} dB", s.peak)).size(14),
                     slider(-12..=12, s.peak, move |peak| Msg::Set(Settings {
