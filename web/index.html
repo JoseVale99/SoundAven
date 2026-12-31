@@ -18,7 +18,7 @@
     <title>SoundAven | Ecualizador para Linux y Windows</title>
     <meta
       name="description"
-      content="Ecualizador nativo en Rust para Linux y Windows, con hasta 31 bandas y perfiles por dispositivo. La versión de Windows está en preparación."
+      content="Ecualizador nativo en Rust para Linux y Windows, con hasta 31 bandas y perfiles por dispositivo. Consulta las descargas disponibles."
     />
     <link rel="stylesheet" href="./src/style.css" />
     <script type="module" src="./src/main.ts"></script>
@@ -107,7 +107,7 @@
         </button>
         <div class="platforms" aria-label="Plataformas">
           <span class="platform-chip"><strong>Linux</strong> <span data-en="x64 · Available">x64 · Disponible</span></span>
-          <span class="platform-chip"><strong>Windows 11</strong> <span data-en="x64 · In preparation">x64 · En preparación</span></span>
+          <span class="platform-chip"><strong>Windows 11</strong> <span id="windows-status" data-en="x64 · Check availability">x64 · Consultar disponibilidad</span></span>
         </div>
         <small id="platform" aria-live="polite">Linux y Windows</small>
         <div class="visual" aria-hidden="true">
@@ -259,8 +259,8 @@
           <summary data-en="Is SoundAven available for Windows or macOS?">
             ¿Hay versiones para Windows o macOS?
           </summary>
-          <span data-en="SoundAven uses PipeWire on Linux and WASAPI on Windows 11 x64. The Windows installer is in preparation. macOS is not supported."
-            >SoundAven usa PipeWire en Linux y WASAPI en Windows 11 x64. El instalador de Windows está en preparación. macOS no es compatible.</span
+          <span data-en="SoundAven uses PipeWire on Linux and WASAPI on Windows 11 x64. Check the available installers below. macOS is not supported."
+            >SoundAven usa PipeWire en Linux y WASAPI en Windows 11 x64. Consulta los instaladores disponibles. macOS no es compatible.</span
           >
         </details>
       </section>
@@ -289,7 +289,7 @@
       </p>
       <div class="windows-availability">
         <strong>Windows 11 x64</strong>
-        <span data-en="In preparation · installer not available yet">En preparación · instalador aún no disponible</span>
+        <div id="windows-files" aria-live="polite"><span data-en="Checking for packages.">Buscando paquetes.</span></div>
       </div>
       <h3 class="download-os" data-en="Linux packages">Paquetes de Linux</h3>
       <div id="files" aria-live="polite">Buscando paquetes…</div>

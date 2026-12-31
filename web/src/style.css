@@ -974,3 +974,7 @@ main > section[id] {
 .download-version-count { display: block; margin: 4px 0 12px; color: var(--muted); font-size: 12px; }
 #files a .download-format-count { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; font-variant-numeric: tabular-nums; }
 #files a .download-format-count[hidden], .download-total[hidden] { display: none; }
+#files a .download-format-count,
+#windows-files a .download-format-count { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+#windows-files { display: grid; gap: 8px; }
+#windows-files a { display: block; border-top: 1px solid var(--line); padding: 8px 0; font-weight: 600; }

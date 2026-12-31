@@ -2,8 +2,7 @@
 
 The production site is static Vite HTML/CSS/JS with bilingual text and a
 release-aware download dialog. Windows 11 x64 has been tested in development;
-its public installer remains in preparation. The download dialog does not
-invent a Windows asset or link to unsigned laboratory artifacts.
+the download dialog verifies public Windows and Linux release assets independently and does not link to laboratory artifacts.
 
 ## Cloudflare Pages
 

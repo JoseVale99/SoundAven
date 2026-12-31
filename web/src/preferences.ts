@@ -52,8 +52,8 @@ function translate() {
     "SoundAven | " + t("Ecualizador para Linux y Windows", "Linux and Windows equalizer");
   document.querySelector<HTMLMetaElement>("meta[name=description]")!.content =
     t(
-      "Ecualizador nativo en Rust para Linux y Windows, con hasta 31 bandas y perfiles por dispositivo. La versión de Windows está en preparación.",
-      "Native Rust equalizer for Linux and Windows, with up to 31 bands and per-device profiles. The Windows version is in preparation.",
+      "Ecualizador nativo en Rust para Linux y Windows, con hasta 31 bandas y perfiles por dispositivo. Consulta las descargas disponibles.",
+      "Native Rust equalizer for Linux and Windows, with up to 31 bands and per-device profiles. Check available downloads.",
     );
   document.querySelector(".platforms")!.setAttribute("aria-label", t("Plataformas", "Platforms"));
   for (const { element, es, en } of translations)

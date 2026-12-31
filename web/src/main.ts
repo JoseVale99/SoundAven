@@ -24,9 +24,9 @@ const system = /Android/.test(ua)
 const linux = system === "Linux";
 const windows = system === "Windows";
 const compatible = linux && /x86_64|amd64/i.test(ua);
-function platform() {
+function platform(windowsAvailable: boolean) {
   const message = windows
-    ? t("Windows detectado · instalador en preparación", "Windows detected · installer in preparation")
+    ? (windowsAvailable ? t("Windows detectado · instalador x64", "Windows detected · x64 installer") : t("Windows detectado · consulta las descargas", "Windows detected · check downloads"))
     : compatible
     ? t("Linux x86‑64 detectado", "Linux x86‑64 detected")
     : linux
@@ -36,10 +36,10 @@ function platform() {
         )
       : system
         ? t("Sin versión para ", "Unavailable for ") + system
-        : t("Solo para Linux x86‑64", "Linux x86‑64 only");
+        : t("Linux x86-64 y Windows 11 x64", "Linux x86-64 and Windows 11 x64");
   document.querySelector("#system")!.textContent = message;
   document.querySelector(".cta span")!.textContent = windows
-    ? t("Ver disponibilidad", "Check availability")
+    ? (windowsAvailable ? t("Descargar para Windows", "Download for Windows") : t("Ver descargas", "View downloads"))
     : compatible
     ? t("Descargar para Linux", "Download for Linux")
     : t("Ver descargas", "View downloads");

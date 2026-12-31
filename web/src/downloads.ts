@@ -1,10 +1,6 @@
 import buildStars from "./stars.generated";
 import { t } from "./preferences";
-const repo = "JoseVale99/SoundAven";
-const releases = `https://github.com/${repo}/releases`;
-const repository = `https://api.github.com/repos/${repo}`;
-const endpoint = repository + "/releases/latest";
-
+import { releases, repository, publicReleases, linuxPackage, windowsInstaller, type Release, type PackageFile } from "./releases";
 export async function setupStars() {
   const link = document.querySelector<HTMLAnchorElement>("#stars")!;
   const counter = link.querySelector("b")!;
@@ -58,62 +54,6 @@ const formats = () => [
   [".tar.gz", t("TAR.GZ · Archivo comprimido", "TAR.GZ · Archive")],
 ];
 
-interface PackageFile {
-  name: string;
-  size: number;
-  url: string;
-}
-interface Release {
-  version: string;
-  files: PackageFile[];
-  page: string;
-  local?: boolean;
-  hosted?: boolean;
-  tag?: string;
-}
-interface Asset {
-  name: string;
-  size: number;
-  state: string;
-  browser_download_url: string;
-}
-
-async function latest(): Promise<Release> {
-  const response = await fetch(endpoint, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) throw new Error(String(response.status));
-  const data = await response.json();
-  if (
-    !data.tag_name ||
-    data.draft ||
-    data.prerelease ||
-    !Array.isArray(data.assets)
-  ) {
-    throw new Error("Invalid release");
-  }
-  // Prefer SoundAven builds if a release also contains legacy packages.
-  const files = (data.assets as Asset[])
-    .filter(
-      (a) =>
-        a.state === "uploaded" &&
-        a.size > 0 &&
-        a.browser_download_url.startsWith(releases + "/download/"),
-    )
-    .map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url }))
-    .sort(
-      (a, b) =>
-        Number(/^soundaven[-_.]/i.test(b.name)) -
-        Number(/^soundaven[-_.]/i.test(a.name)),
-    );
-  return {
-    version: data.tag_name.replace(/timbryx/gi, "SoundAven"),
-    files,
-    page: releases + "/tag/" + encodeURIComponent(data.tag_name),
-  };
-}
-
 async function development(): Promise<Release> {
   const response = await fetch("./downloads/files.json", { cache: "no-store" });
   if (!response.ok) throw new Error("Missing local manifest");
@@ -161,7 +101,7 @@ function render(platform: string, release?: Release, warning = "", stats?: Downl
   const container = document.querySelector("#files")!;
   document.querySelector("#platform")!.textContent = [
     platform,
-    release?.version,
+    release?.hosted ? release.version : undefined,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -175,9 +115,10 @@ function render(platform: string, release?: Release, warning = "", stats?: Downl
     return a;
   }
   if (warning) container.append(warning);
+  if (!release) container.append(t("No hay paquetes de Linux verificados.", "No verified Linux packages."));
   if (release) {
     const title = document.createElement("h3");
-    title.textContent = release.version;
+    title.textContent = release.version + (release.prerelease ? t(" · Versión candidata", " · Release candidate") : "");
     container.append(title);
     if (stats && release.hosted && release.tag) {
       const summary = document.createElement("small");
@@ -188,11 +129,7 @@ function render(platform: string, release?: Release, warning = "", stats?: Downl
     let count = 0;
     for (const [suffix, label] of formats()) {
       const file = release.files.find(
-        ({ name }) =>
-          /^(soundaven|timbryx)[-_.]/i.test(name) &&
-          /[-_.](x86[_-]64|amd64|x64)[-_.]/i.test(name) &&
-          !/debug|symbols|macos|darwin|windows/i.test(name) &&
-          name.toLowerCase().endsWith(suffix),
+        ({ name }) => linuxPackage(name, suffix),
       );
       if (!file) continue;
       const entry = link(
@@ -200,6 +137,7 @@ function render(platform: string, release?: Release, warning = "", stats?: Downl
         label + " ↓ " + (file.size / 1048576).toFixed(1) + " MiB",
         file.name,
       );
+      if (file.downloadCount !== undefined) githubBadge(entry, file);
       if (release.hosted) {
         entry.dataset.downloadFormat = suffix.slice(1);
         const badge = document.createElement("small");
@@ -234,9 +172,55 @@ function render(platform: string, release?: Release, warning = "", stats?: Downl
   );
 }
 
-export function setupDownloads(platform: () => string) {
+function githubBadge(entry: HTMLAnchorElement, file: PackageFile) {
+  if (file.downloadCount === undefined) return;
+  const badge = document.createElement("small");
+  badge.className = "download-format-count";
+  badge.textContent = t(
+    "Descargas en GitHub: " + numberLabel(file.downloadCount),
+    "GitHub downloads: " + numberLabel(file.downloadCount),
+  );
+  entry.append(badge);
+}
+
+function renderWindows(release?: Release, failed = false, queried = false) {
+  const content = document.querySelector<HTMLElement>("#windows-files")!;
+  content.replaceChildren();
+  const label = document.querySelector<HTMLElement>("#windows-status")!;
+  const file = release?.files.find((f) => windowsInstaller(f.name));
+  if (!release || !file) {
+    label.textContent = t("x64 · Consultar disponibilidad", "x64 · Check availability");
+    content.textContent = !queried ? t("Buscando paquetes…", "Checking for packages…") : failed
+      ? t("No se pudo verificar un instalador público.", "Could not verify a public installer.")
+      : t("No hay un instalador público verificado aún.", "No verified public installer yet.");
+    return;
+  }
+  label.textContent = release.prerelease ? t("x64 · Versión candidata", "x64 · Release candidate") : t("x64 · Disponible", "x64 · Available");
+  const title = document.createElement("span");
+  title.textContent = release.version;
+  content.append(title);
+  const a = document.createElement("a");
+  a.href = file.url;
+  a.textContent = t("Instalador de Windows x64", "Windows x64 installer") + " · " + (file.size/1048576).toFixed(1) + " MiB";
+  githubBadge(a, file);
+  content.append(a);
+  const sums = release.files.find((f) => /^sha256sums?(\.txt)?$/i.test(f.name));
+  if (sums) {
+    const check = document.createElement("a");
+    check.href = sums.url;
+    check.textContent = t("Verificar archivo · SHA-256", "Verify file · SHA-256");
+    content.append(check);
+  }
+  const page = document.createElement("a");
+  page.href = release.page;
+  page.textContent = t("Ver versión en GitHub ↗", "View release on GitHub ↗");
+  content.append(page);
+}
+
+export function setupDownloads(platform: (windowsAvailable: boolean) => string) {
   const dialog = document.querySelector("dialog")!;
   let current: Release | undefined;
+  let windows: Release | undefined;
   let stats: DownloadCounts | undefined;
   let countsLoading = false;
   let countsChecked = 0;
@@ -248,7 +232,7 @@ export function setupDownloads(platform: () => string) {
   function reflectCounts() {
     if (!stats) return;
     total.hidden = false;
-    total.textContent = countText(stats.total);
+    total.textContent = t("Paquetes alojados en Cloudflare: ", "Cloudflare-hosted packages: ") + countText(stats.total);
     if (!current?.hosted || !current.tag) return;
     const values = stats.versions[current.tag] || {};
     const versionCount = Object.values(values).reduce((sum, count) => sum + count, 0);
@@ -288,10 +272,12 @@ export function setupDownloads(platform: () => string) {
   }
   let checked = 0;
   let loading = false;
+  let queried = false;
   let failure: "missing" | "network" | undefined;
   function update() {
-    const message = platform();
-    if (!failure && !current) {
+    const message = platform(Boolean(windows));
+    renderWindows(windows, Boolean(failure), queried);
+    if (!queried && !current) {
       document.querySelector("#platform")!.textContent = message;
       document.querySelector("#files")!.textContent = t(
         "Buscando paquetes…",
@@ -302,8 +288,8 @@ export function setupDownloads(platform: () => string) {
     const warning =
       failure === "missing"
         ? t(
-            "GitHub no muestra una versión estable pública.",
-            "No public stable release found on GitHub.",
+            "GitHub no muestra paquetes públicos compatibles.",
+            "No compatible public packages found on GitHub.",
           )
         : failure
           ? t("No se pudo consultar GitHub.", "Could not reach GitHub.")
@@ -311,10 +297,7 @@ export function setupDownloads(platform: () => string) {
     render(
       message,
       current,
-      warning +
-        (failure && current && !current.local
-          ? t(" Última versión consultada.", " Showing the last known release.")
-          : ""),
+      warning,
       stats,
     );
     reflectCounts();
@@ -326,13 +309,18 @@ export function setupDownloads(platform: () => string) {
     loading = true;
     try {
       const local = await development().catch(() => undefined);
-      current = local?.hosted ? local : await latest();
-      failure = undefined;
+      const available = await publicReleases();
+      current = available.linux ?? local;
+      windows = available.windows;
+      failure = current || windows ? undefined : "missing";
     } catch (error) {
       const missing = error instanceof Error && error.message === "404";
-      if (!current) current = await development().catch(() => undefined);
+      // Don't advertise cached GitHub links when the public API no longer verifies them.
+      current = await development().catch(() => undefined);
+      windows = undefined;
       failure = current?.hosted ? undefined : missing ? "missing" : "network";
     } finally {
+      queried = true;
       update();
       checked = Date.now();
       loading = false;
