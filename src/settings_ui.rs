@@ -160,8 +160,8 @@ fn general<'a>(app: &'a App, d: &'a Look) -> Element<'a, Msg> {
     let windows_routing: Option<Element<'a, Msg>> = Some(
         column![
             text(t(
-                "Choose CABLE Input (VB-Audio Virtual Cable) as the Windows output once, or only for a specific player. Then select your headphones or speakers in SoundAven. To hear audio without SoundAven, restore your physical Windows output.",
-                "Elige CABLE Input (VB-Audio Virtual Cable) como salida de Windows una vez, o solo para un reproductor. Después elige tus auriculares o altavoces en SoundAven. Para escuchar sin SoundAven, restaura la salida física de Windows."
+                "Choose CABLE Input (VB-Audio Virtual Cable) (not CABLE In 16ch) as the Windows output once, or only for a specific player. Then select your headphones or speakers in SoundAven. To hear audio without SoundAven, restore your physical Windows output.",
+                "Elige CABLE Input (VB-Audio Virtual Cable) (no CABLE In 16ch) como salida de Windows una vez, o solo para un reproductor. Después elige tus auriculares o altavoces en SoundAven. Para escuchar sin SoundAven, restaura la salida física de Windows."
             ))
             .size(12),
             button(t("Open Windows sound settings", "Abrir configuración de sonido de Windows"))

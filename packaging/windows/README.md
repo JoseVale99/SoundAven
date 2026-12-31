@@ -58,7 +58,7 @@ then compile soundaven-vbcable.iss with Inno Setup using /DStageDir=... .
 Show the notices and license before driver installation. Keep the installed
 driver package unmodified; never silently uninstall a pre-existing shared driver.
 Restart after driver installation/removal. Select CABLE Input (VB-Audio Virtual
-Cable) as the Windows output or only in the desired application's audio mixer;
+Cable), not CABLE In 16ch, as the Windows output or only in the desired application's audio mixer;
 select the physical headphones/speakers in SoundAven, never CABLE Input as its
 physical output. To restore unprocessed system audio when SoundAven is closed,
 select the physical output in Windows. Do not change default audio devices

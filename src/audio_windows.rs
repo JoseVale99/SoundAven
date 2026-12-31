@@ -222,7 +222,10 @@ fn select_source(list: Vec<Endpoint>, explicit: Option<&str>) -> Result<Endpoint
     // Pack46 exposes a standard stereo input plus a separate 16-channel pin.
     // The label breaks a tie only AFTER verifying the signed-driver PnP identity;
     // a renamed physical endpoint or another virtual cable cannot be selected.
-    let mut cables: Vec<_> = list.iter().filter(|e| e.vbcable).collect();
+    let mut cables: Vec<_> = list
+        .iter()
+        .filter(|e| e.vbcable && !e.label.to_ascii_lowercase().contains("16ch"))
+        .collect();
     if cables.len() > 1 {
         cables.retain(|e| {
             e.label.eq_ignore_ascii_case("CABLE Input")
@@ -280,6 +283,8 @@ fn automatic_source_requires_device_identity_and_is_unambiguous() {
     cable_only[3].label = "CABLE Input (VB-Audio Virtual Cable)".into();
     cable_only[4].label = "CABLE In 16ch (VB-Audio Virtual Cable)".into();
     assert_eq!(select_source(cable_only.clone(), None).unwrap().id, "cable");
+    let only_multichannel = vec![cable_only[4].clone()];
+    assert!(select_source(only_multichannel, None).is_err());
     cable_only.push(e("fake", "CABLE Input (VB-Audio Virtual Cable)", false));
     assert_eq!(select_source(cable_only.clone(), None).unwrap().id, "cable");
     cable_only[4].label = "CABLE Input (VB-Audio Virtual Cable)".into();
@@ -446,6 +451,73 @@ pub fn run(
     meter: Arc<Meter>,
     notify: Option<(Sender<Event>, bool)>,
 ) -> Result<(), String> {
+    // At sign-in the physical output may appear before the virtual driver.
+    // Retry startup only; never restart an already connected audio engine.
+    let mailbox = rx.0.clone();
+    retry_startup(
+        20,
+        Duration::from_millis(500),
+        || mailbox.open.load(Ordering::SeqCst),
+        |connected| run_once(device, &mut rx, meter.clone(), &notify, connected),
+    )
+}
+
+fn retry_startup(
+    attempts: usize,
+    delay: Duration,
+    open: impl Fn() -> bool,
+    mut attempt: impl FnMut(&mut bool) -> Result<(), String>,
+) -> Result<(), String> {
+    for index in 0..attempts.max(1) {
+        if !open() {
+            return Ok(());
+        }
+        let mut connected = false;
+        match attempt(&mut connected) {
+            Err(_) if !connected && index + 1 < attempts => {
+                let deadline = std::time::Instant::now() + delay;
+                while open() && std::time::Instant::now() < deadline {
+                    thread::sleep(
+                        Duration::from_millis(50)
+                            .min(deadline.saturating_duration_since(std::time::Instant::now())),
+                    );
+                }
+            }
+            result => return result,
+        }
+    }
+    unreachable!()
+}
+
+#[test]
+fn startup_retries_until_ready_but_never_restarts_a_running_engine() {
+    let mut count = 0;
+    let result = retry_startup(
+        4,
+        Duration::ZERO,
+        || true,
+        |connected| {
+            count += 1;
+            if count < 3 {
+                return Err("driver loading".into());
+            }
+            *connected = true;
+            Err("active stream error".into())
+        },
+    );
+    assert_eq!(count, 3);
+    assert_eq!(result.unwrap_err(), "active stream error");
+    assert!(retry_startup(4, Duration::ZERO, || false, |_| panic!("cancelled")).is_ok());
+    assert!(retry_startup(2, Duration::ZERO, || true, |_| Err("missing driver".into())).is_err());
+}
+
+fn run_once(
+    device: &str,
+    rx: &mut Pending,
+    meter: Arc<Meter>,
+    notify: &Option<(Sender<Event>, bool)>,
+    connected: &mut bool,
+) -> Result<(), String> {
     let _com = Com::open()?;
     let en = DeviceEnumerator::new().map_err(err)?;
     let explicit = std::env::var("SOUNDAVEN_WINDOWS_SOURCE").ok();
@@ -486,12 +558,13 @@ pub fn run(
     let mut prefilling = true;
     let watcher = DeviceWatcher::start(notify.as_ref().map(|_| output_id.clone()));
     let _priority = AudioPriority::enter();
-    if let Some((tx, _)) = &notify {
+    capture.start_stream().map_err(err)?;
+    *connected = true;
+    if let Some((tx, _)) = notify {
         let _ = tx.send(Event::Devices(to_ui(&available)));
         let _ = tx.send(Event::Output(Some(output_key.clone())));
         let _ = tx.send(Event::WindowsSource(source.label.clone()));
     }
-    capture.start_stream().map_err(err)?;
     #[cfg(test)]
     let started = Instant::now();
     let result = (|| -> Result<(), String> {
@@ -508,7 +581,7 @@ pub fn run(
             let snapshot = watcher.rx.try_recv().ok().filter(|next| next != &available);
             let route_changed = changed.is_some() || snapshot.is_some();
             if let Some(next) = snapshot {
-                if let Some((tx, _)) = &notify {
+                if let Some((tx, _)) = notify {
                     let _ = tx.send(Event::Devices(to_ui(&next)));
                 }
                 available = next;
@@ -530,7 +603,7 @@ pub fn run(
                     queue.clear();
                     bridge.reset();
                     prefilling = true;
-                    if let Some((tx, _)) = &notify {
+                    if let Some((tx, _)) = notify {
                         let _ = tx.send(Event::Output(Some(output_key.clone())));
                     }
                 }
