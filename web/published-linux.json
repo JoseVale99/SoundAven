@@ -4,8 +4,8 @@
   "files": [
     {
       "name": "soundaven-0.1.0-0.rc2.x86_64.rpm",
-      "size": 4362339,
-      "sha256": "8db6256ab8ebe89bb25ebf548ed1f86cae425f567b36b7091de9d6e05b24eafd"
+      "size": 4369511,
+      "sha256": "7bedc19cc13fe1cc9d5884ca549b85cab46f4e74fd7b97827989c66483f674d0"
     },
     {
       "name": "soundaven-0.1.0-rc2-appimage-runtime-sources.tar.xz",
@@ -14,18 +14,18 @@
     },
     {
       "name": "soundaven-0.1.0-rc2-x86_64.AppImage",
-      "size": 6810104,
-      "sha256": "eccdcf074bc023860780fdeaf384871af5d0674e3ee35d8d533b76e57c583597"
+      "size": 6826488,
+      "sha256": "2ed77e9d9460856590b8efc6bfa930311685acfd0192f734de309e8c2966dc37"
     },
     {
       "name": "soundaven-0.1.0-rc2-x86_64.tar.gz",
-      "size": 5745431,
-      "sha256": "2a465ccd7bc8e41d3140055efef06a73b2c4f3763419b85707a47011bac44158"
+      "size": 5759593,
+      "sha256": "98c6a14dc8eb0117d6d5e1aae06d02d7331a9a2f08d7025db14da2e38a19ab36"
     },
     {
       "name": "soundaven_0.1.0-rc2_amd64.deb",
-      "size": 3996692,
-      "sha256": "d739a9e171b42aadd8834d5a4a86f6e943d103d32297c98d3cd774a0d86c8d3b"
+      "size": 4003476,
+      "sha256": "27b136eea7efde306ea24155cb2886a09f24e61f0f890202be8ddccec16f8f09"
     }
   ]
 }
