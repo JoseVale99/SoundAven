@@ -11,6 +11,7 @@ pub struct Curve(pub Settings, pub [f32; crate::spectrum::BANDS]);
 pub struct CurveState {
     drag: Option<(usize, i16)>,
     geometry: canvas::Cache,
+    parametric: PlotCache<(usize, u16, u16, i16, iced::theme::Palette)>,
     grid: PlotCache<(usize, iced::theme::Palette)>,
     analyzer: PlotCache<(iced::Color, iced::Color, [u16; crate::spectrum::BANDS])>,
     key: std::cell::Cell<Option<(timbryx_dsp::Gains, iced::theme::Palette)>>,
@@ -295,6 +296,65 @@ impl canvas::Program<Msg> for Curve {
                 f.fill(&Path::circle(a, radius), p.primary);
             }
         }));
+        // Draw the parametric response independently of the draggable band
+        // handles. Cache by frequency, Q and gain; audio/spectrum frames do
+        // not invalidate this layer.
+        if self.0.peak != 0 {
+            let hz = self.0.gain.hz();
+            let freq_at = |pos: f32| {
+                let cell = pos * n as f32 - 0.5;
+                let i = (cell.floor() as isize).clamp(0, n as isize - 2) as usize;
+                let t = cell - i as f32;
+                let low = f64::from(hz[i]);
+                (low * (f64::from(hz[i + 1]) / low).powf(f64::from(t))).clamp(20., 20000.)
+            };
+            layers.extend(state.parametric.draw(
+                (n, self.0.freq, self.0.q, self.0.peak, p),
+                r,
+                b,
+                |f| {
+                    let response = |x: f32| {
+                        let db = timbryx_dsp::parametric_response_db(
+                            freq_at(x),
+                            self.0.freq,
+                            self.0.q,
+                            self.0.peak,
+                        );
+                        Point::new(left + width * x, center - db as f32 * height / 24.)
+                    };
+                    let mut lo = 0.;
+                    let mut hi = 1.;
+                    for _ in 0..24 {
+                        let mid = (lo + hi) / 2.;
+                        if freq_at(mid) < f64::from(self.0.freq) {
+                            lo = mid;
+                        } else {
+                            hi = mid;
+                        }
+                    }
+                    let marker = Point::new(
+                        left + width * (lo + hi) / 2.,
+                        center - f32::from(self.0.peak) * height / 24.,
+                    );
+                    let path = Path::new(|path| {
+                        for i in (0..192).step_by(4) {
+                            path.move_to(response(i as f32 / 192.));
+                            path.line_to(response((i + 2) as f32 / 192.));
+                        }
+                    });
+                    f.stroke(
+                        &path,
+                        Stroke::default()
+                            .with_width(1.7)
+                            .with_color(p.text.scale_alpha(0.82)),
+                    );
+                    f.stroke(
+                        &Path::circle(marker, 3.),
+                        Stroke::default().with_width(1.4).with_color(p.text),
+                    );
+                },
+            ));
+        }
         layers
     }
 }
